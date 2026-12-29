@@ -1,0 +1,9 @@
+{
+  "dependencies": {
+    "octokit": "^5.0.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
+}

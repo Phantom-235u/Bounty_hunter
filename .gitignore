@@ -1,0 +1,16 @@
+# Local secrets (never commit)
+.env
+.env.*
+!.env.example
+
+# Dependencies & build output
+node_modules/
+dist/
+
+# Logs & OS clutter
+*.log
+.DS_Store
+Thumbs.db
+
+# Project planning & agent rules (kept local)
+.agents/
