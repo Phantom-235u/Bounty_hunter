@@ -1,4 +1,11 @@
 {
+  "name": "bounty-finder-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "node --env-file=../.env src/jobs/sync.ts",
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
     "octokit": "^5.0.7"
   },
