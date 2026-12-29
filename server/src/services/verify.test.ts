@@ -198,4 +198,66 @@ describe("verifyBounty", () => {
         );
         expect(newPopular.status).toBe("unconfirmed");
     });
+
+    it("downgrades a bot-confirmed bounty when labels exclude humans", () => {
+        const result = verifyBounty(
+            makeInput({
+                labels: ["💎 Bounty", "AI only allowed - no humans"],
+                comments: [
+                    {
+                        authorLogin: "algora-pbc[bot]",
+                        authorType: "Bot",
+                        body: "💎 $900 bounty • Stacylia",
+                    },
+                ],
+            })
+        );
+
+        expect(result.status).toBe("suspicious");
+        expect(result.amount).toBe(900);
+        expect(result.reasons.some((r) => r.includes("algora-pbc[bot]"))).toBe(
+            true
+        );
+        expect(result.reasons.some((r) => r.includes("no humans"))).toBe(true);
+    });
+
+    it("downgrades a bot-confirmed bounty when a repo has many recent PRs and zero merged", () => {
+        const result = verifyBounty(
+            makeInput({
+                repoRecentPrCount: 50,
+                repoRecentMergedCount: 0,
+                comments: [
+                    {
+                        authorLogin: "algora-pbc[bot]",
+                        authorType: "Bot",
+                        body: "💎 $600 bounty",
+                    },
+                ],
+            })
+        );
+
+        expect(result.status).toBe("suspicious");
+        expect(result.reasons.some((r) => r.includes("0 merged PRs"))).toBe(
+            true
+        );
+    });
+
+    it("keeps a bot-confirmed bounty verified when the repo actively merges PRs", () => {
+        const result = verifyBounty(
+            makeInput({
+                repoRecentPrCount: 50,
+                repoRecentMergedCount: 8,
+                comments: [
+                    {
+                        authorLogin: "algora-pbc[bot]",
+                        authorType: "Bot",
+                        body: "💎 $250 bounty",
+                    },
+                ],
+            })
+        );
+
+        expect(result.status).toBe("verified");
+        expect(result.amount).toBe(250);
+    });
 });

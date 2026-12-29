@@ -23,6 +23,8 @@ export interface VerifyInput {
     linkedPrs: LinkedPr[];
     repoStars: number | null;
     repoCreatedAt: string | null;
+    repoRecentPrCount?: number;
+    repoRecentMergedCount?: number;
     now?: Date;
 }
 
@@ -50,6 +52,9 @@ const ATTEMPT_OR_CLAIM_REGEX = /\/(?:attempt|claim)\b/i;
 const WALLET_SOLICITATION_REGEX =
     /\b(?:wallet address|monero|xmr|usdc|usdt|solana)\b/i;
 const SPOOF_LOGIN_REGEX = /algora/i;
+const NON_HUMAN_LABEL_REGEX =
+    /(?:no humans|ai[\s-]+only|autonomou?s\s+agents?\s+only)/i;
+const MIN_PRS_FOR_HEALTH_CHECK = 20;
 
 function parseStackedUsdBounties(body: string): number[] {
     const amounts: number[] = [];
@@ -74,6 +79,32 @@ function isVeryNewLowStarRepo(
 
     const ageDays = (now.getTime() - createdMs) / (1000 * 60 * 60 * 24);
     return ageDays < NEW_REPO_DAYS && repoStars < LOW_STAR_THRESHOLD;
+}
+
+function collectRepoHealthSignals(input: VerifyInput): string[] {
+    const signals: string[] = [];
+
+    for (const label of input.labels) {
+        if (NON_HUMAN_LABEL_REGEX.test(label)) {
+            signals.push(
+                `Label restricts or targets non-human contributors: "${label}".`
+            );
+            break;
+        }
+    }
+
+    if (
+        input.repoRecentPrCount !== undefined &&
+        input.repoRecentMergedCount !== undefined &&
+        input.repoRecentPrCount >= MIN_PRS_FOR_HEALTH_CHECK &&
+        input.repoRecentMergedCount === 0
+    ) {
+        signals.push(
+            `Repo has 0 merged PRs among ${input.repoRecentPrCount} recent PR(s) (inactive or unreviewed).`
+        );
+    }
+
+    return signals;
 }
 
 export function verifyBounty(input: VerifyInput): VerificationResult {
@@ -113,8 +144,9 @@ export function verifyBounty(input: VerifyInput): VerificationResult {
     let amount: number | null = null;
     let currency: string | null = null;
 
+    const repoHealthSignals = collectRepoHealthSignals(input);
+
     if (verifiedBot !== null && verifiedAmount !== null) {
-        status = "verified";
         amount = verifiedAmount;
         currency = "USD";
         const lineNote =
@@ -122,6 +154,13 @@ export function verifyBounty(input: VerifyInput): VerificationResult {
         reasons.push(
             `Confirmed by official bot ${verifiedBot} ($${verifiedAmount} USD${lineNote}).`
         );
+
+        if (repoHealthSignals.length > 0) {
+            status = "suspicious";
+            reasons.push(...repoHealthSignals);
+        } else {
+            status = "verified";
+        }
     } else {
         // 2. Check concrete suspicious signals
         const suspiciousSignals: string[] = [];
@@ -166,6 +205,8 @@ export function verifyBounty(input: VerifyInput): VerificationResult {
                 `Very new repo (< ${NEW_REPO_DAYS} days old) with low stars (${input.repoStars}).`
             );
         }
+
+        suspiciousSignals.push(...repoHealthSignals);
 
         if (suspiciousSignals.length > 0) {
             status = "suspicious";

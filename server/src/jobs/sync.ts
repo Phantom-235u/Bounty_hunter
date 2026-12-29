@@ -122,6 +122,9 @@ async function main(): Promise<void> {
                         linkedPrs,
                         repoStars: repoSnapshot.stars,
                         repoCreatedAt: repoSnapshot.createdAt,
+                        repoRecentPrCount: repoPrs.length,
+                        repoRecentMergedCount: repoPrs.filter((pr) => pr.merged)
+                            .length,
                     });
 
                     const languages = [...repoSnapshot.languages];
