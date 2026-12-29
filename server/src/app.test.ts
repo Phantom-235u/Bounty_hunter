@@ -121,7 +121,7 @@ describe("Bounty Finder API", () => {
 
         const calls = vi.mocked(pool.query).mock.calls;
         const dataSql = String(calls[1]?.[0]);
-        expect(dataSql).toContain("ORDER BY amount DESC NULLS LAST");
+        expect(dataSql).toContain("ORDER BY b.amount DESC NULLS LAST");
         expect(calls[1]?.[1]).toEqual([
             ["MERN", "Python"],
             50,
@@ -146,8 +146,11 @@ describe("Bounty Finder API", () => {
         expect(pool.query).not.toHaveBeenCalled();
     });
 
-    it("GET /api/bounties returns empty list for complexity filter before Phase 5", async () => {
-        const pool = makeFakePool(async () => ({ rows: [] }));
+    it("GET /api/bounties filters by complexity using analyses join", async () => {
+        const pool = makeFakePool(async (sql) => {
+            if (sql.includes("COUNT(*)")) return { rows: [{ count: "0" }] };
+            return { rows: [] };
+        });
 
         const res = await request(createApp(pool)).get(
             "/api/bounties?complexity=Easy"
@@ -155,12 +158,14 @@ describe("Bounty Finder API", () => {
 
         expect(res.status).toBe(200);
         expect(res.body.items).toEqual([]);
-        expect(res.body.total).toBe(0);
-        expect(pool.query).not.toHaveBeenCalled();
+        const calls = vi.mocked(pool.query).mock.calls;
+        expect(String(calls[0]?.[0])).toContain("LEFT JOIN analyses a");
+        expect(calls[0]?.[1]).toEqual(["verified", "Easy"]);
     });
 
     it("GET /api/bounties/:id validates id, handles 404, and returns detail with analysis: null", async () => {
-        const pool = makeFakePool(async (_sql, params) => {
+        const pool = makeFakePool(async (sql, params) => {
+            if (sql.includes("FROM analyses")) return { rows: [] };
             if (params?.[0] === "999") return { rows: [] };
             return { rows: [SAMPLE_ROW] };
         });
@@ -177,6 +182,92 @@ describe("Bounty Finder API", () => {
         expect(found.body.body).toBe("Detailed issue body");
         expect(found.body.analysis).toBeNull();
         expect(found.body.linkedPrs).toHaveLength(2);
+    });
+
+    it("POST /api/bounties/:id/analyze returns cached analysis without calling LLM or rate limit", async () => {
+        const cachedAnalysis = {
+            complexity: "Medium",
+            reason: "Touches two modules.",
+            summary: "Fix bug cleanly.",
+            skills_needed: ["TypeScript"],
+            files_to_check: ["src/api.ts"],
+            approaches: ["Add validation"],
+            risks: ["Check existing tests"],
+            confidence: "Medium",
+            model: "gemini-3.5-flash-lite",
+            issue_updated_at: SAMPLE_ROW.issue_updated_at,
+            created_at: new Date("2026-12-29T10:00:00Z"),
+        };
+
+        const analyzeSpy = vi.fn();
+        const rateLimitSpy = vi.fn(() => ({ allowed: true, retryAfterSeconds: 0 }));
+
+        const pool = makeFakePool(async (sql) => {
+            if (sql.includes("FROM analyses")) return { rows: [cachedAnalysis] };
+            return { rows: [SAMPLE_ROW] };
+        });
+
+        const app = createApp(pool, {
+            analyze: analyzeSpy,
+            buildContext: vi.fn(),
+            checkRateLimit: rateLimitSpy,
+            dailyMaxRequests: 30,
+            dailyCapUsd: 0.5,
+        });
+
+        const res = await request(app).post("/api/bounties/1/analyze");
+
+        expect(res.status).toBe(200);
+        expect(res.body.cached).toBe(true);
+        expect(res.body.analysis.complexity).toBe("Medium");
+        expect(analyzeSpy).not.toHaveBeenCalled();
+        expect(rateLimitSpy).not.toHaveBeenCalled();
+    });
+
+    it("POST /api/bounties/:id/analyze enforces rate limit (429 + Retry-After)", async () => {
+        const analyzeSpy = vi.fn();
+        const pool = makeFakePool(async (sql) => {
+            if (sql.includes("FROM analyses")) return { rows: [] };
+            return { rows: [SAMPLE_ROW] };
+        });
+
+        const app = createApp(pool, {
+            analyze: analyzeSpy,
+            buildContext: vi.fn(),
+            checkRateLimit: () => ({ allowed: false, retryAfterSeconds: 42 }),
+            dailyMaxRequests: 30,
+            dailyCapUsd: 0.5,
+        });
+
+        const res = await request(app).post("/api/bounties/1/analyze");
+
+        expect(res.status).toBe(429);
+        expect(res.headers["retry-after"]).toBe("42");
+        expect(analyzeSpy).not.toHaveBeenCalled();
+    });
+
+    it("POST /api/bounties/:id/analyze enforces daily cap (429)", async () => {
+        const analyzeSpy = vi.fn();
+        const pool = makeFakePool(async (sql) => {
+            if (sql.includes("FROM analyses")) return { rows: [] };
+            if (sql.includes("FROM ai_usage")) {
+                return { rows: [{ requests: "30", cost: "0.02" }] };
+            }
+            return { rows: [SAMPLE_ROW] };
+        });
+
+        const app = createApp(pool, {
+            analyze: analyzeSpy,
+            buildContext: vi.fn(),
+            checkRateLimit: () => ({ allowed: true, retryAfterSeconds: 0 }),
+            dailyMaxRequests: 30,
+            dailyCapUsd: 0.5,
+        });
+
+        const res = await request(app).post("/api/bounties/1/analyze");
+
+        expect(res.status).toBe(429);
+        expect(analyzeSpy).not.toHaveBeenCalled();
     });
 
     it("returns clean 404 for unknown routes and 500 without leaking DB errors", async () => {

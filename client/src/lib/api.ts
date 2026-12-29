@@ -1,0 +1,191 @@
+import { z } from "zod";
+
+export const bountyStatusSchema = z.enum([
+    "verified",
+    "unconfirmed",
+    "suspicious",
+]);
+
+export const complexitySchema = z.enum(["Easy", "Medium", "Hard"]);
+
+export const analysisSchema = z.object({
+    complexity: complexitySchema,
+    reason: z.string(),
+    summary: z.string(),
+    skillsNeeded: z.array(z.string()),
+    filesToCheck: z.array(z.string()),
+    approaches: z.array(z.string()),
+    risks: z.array(z.string()),
+    confidence: z.enum(["Low", "Medium", "High"]),
+    model: z.string(),
+    issueUpdatedAt: z.string(),
+    createdAt: z.string(),
+});
+
+export const analyzeResponseSchema = z.object({
+    analysis: analysisSchema,
+    cached: z.boolean(),
+});
+
+export const linkedPrSchema = z.object({
+    number: z.number(),
+    title: z.string(),
+    state: z.enum(["open", "closed"]),
+    merged: z.boolean(),
+    url: z.string(),
+});
+
+export const bountySummarySchema = z.object({
+    id: z.string(),
+    source: z.string(),
+    repo: z.string(),
+    issueNumber: z.number(),
+    url: z.string(),
+    title: z.string(),
+    language: z.string().nullable(),
+    labels: z.array(z.string()),
+    stackTags: z.array(z.string()),
+    stackDetails: z.record(z.string(), z.array(z.string())),
+    amount: z.number().nullable(),
+    currency: z.string().nullable(),
+    status: bountyStatusSchema,
+    statusReasons: z.array(z.string()),
+    assignees: z.array(z.string()),
+    openPrCount: z.number(),
+    closedPrCount: z.number(),
+    hasOpenPr: z.boolean(),
+    hasMergedFix: z.boolean(),
+    isCrowded: z.boolean(),
+    commentCount: z.number(),
+    repoStars: z.number().nullable(),
+    complexity: complexitySchema.nullable(),
+    state: z.enum(["open", "closed"]),
+    issueCreatedAt: z.string(),
+    issueUpdatedAt: z.string(),
+    lastCheckedAt: z.string(),
+});
+
+export const paginatedBountiesSchema = z.object({
+    items: z.array(bountySummarySchema),
+    page: z.number(),
+    limit: z.number(),
+    total: z.number(),
+    totalPages: z.number(),
+});
+
+export const bountyDetailSchema = bountySummarySchema.extend({
+    body: z.string().nullable(),
+    linkedPrs: z.array(linkedPrSchema),
+    repoCreatedAt: z.string().nullable(),
+    analysis: analysisSchema.nullable(),
+});
+
+export const healthSchema = z.object({
+    status: z.string(),
+    lastSuccessfulSyncAt: z.string().nullable(),
+    itemsFetched: z.number().nullable(),
+});
+
+export type BountyStatus = z.infer<typeof bountyStatusSchema>;
+export type Complexity = z.infer<typeof complexitySchema>;
+export type Analysis = z.infer<typeof analysisSchema>;
+export type AnalyzeResponse = z.infer<typeof analyzeResponseSchema>;
+export type BountySummary = z.infer<typeof bountySummarySchema>;
+export type BountyDetail = z.infer<typeof bountyDetailSchema>;
+export type PaginatedBounties = z.infer<typeof paginatedBountiesSchema>;
+export type HealthResponse = z.infer<typeof healthSchema>;
+
+export type BountySort =
+    | "updated_desc"
+    | "updated_asc"
+    | "prize_desc"
+    | "prize_asc"
+    | "created_desc";
+
+export interface BountyQueryParams {
+    status: BountyStatus | "all";
+    stacks: string[];
+    complexity?: Complexity | "all";
+    minPrize?: string;
+    maxPrize?: string;
+    search?: string;
+    sort: BountySort;
+    page: number;
+    limit: number;
+}
+
+async function fetchJson<T>(
+    url: string,
+    schema: z.ZodType<T>,
+    options?: RequestInit
+): Promise<T> {
+    const res = await fetch(url, options);
+
+    if (!res.ok) {
+        let message = `Request failed (${res.status})`;
+        try {
+            const body = (await res.json()) as { error?: string };
+            if (body.error) message = body.error;
+        } catch {
+            // Ignore non-JSON error body
+        }
+        throw new Error(message);
+    }
+
+    const data: unknown = await res.json();
+    return schema.parse(data);
+}
+
+export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+    return fetchJson("/api/health", healthSchema, { signal });
+}
+
+export function fetchBounties(
+    params: BountyQueryParams,
+    signal?: AbortSignal
+): Promise<PaginatedBounties> {
+    const qs = new URLSearchParams();
+    qs.set("status", params.status);
+    qs.set("sort", params.sort);
+    qs.set("page", String(params.page));
+    qs.set("limit", String(params.limit));
+
+    if (params.stacks.length > 0) {
+        qs.set("stack", params.stacks.join(","));
+    }
+    if (params.complexity && params.complexity !== "all") {
+        qs.set("complexity", params.complexity);
+    }
+    if (params.minPrize && params.minPrize.trim() !== "") {
+        qs.set("minPrize", params.minPrize.trim());
+    }
+    if (params.maxPrize && params.maxPrize.trim() !== "") {
+        qs.set("maxPrize", params.maxPrize.trim());
+    }
+    if (params.search && params.search.trim() !== "") {
+        qs.set("search", params.search.trim());
+    }
+
+    return fetchJson(`/api/bounties?${qs.toString()}`, paginatedBountiesSchema, {
+        signal,
+    });
+}
+
+export function fetchBountyDetail(
+    id: string,
+    signal?: AbortSignal
+): Promise<BountyDetail> {
+    return fetchJson(
+        `/api/bounties/${encodeURIComponent(id)}`,
+        bountyDetailSchema,
+        { signal }
+    );
+}
+
+export function analyzeBounty(id: string): Promise<AnalyzeResponse> {
+    return fetchJson(
+        `/api/bounties/${encodeURIComponent(id)}/analyze`,
+        analyzeResponseSchema,
+        { method: "POST" }
+    );
+}

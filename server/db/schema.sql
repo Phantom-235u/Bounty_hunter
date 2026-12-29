@@ -54,3 +54,35 @@ CREATE TABLE  IF NOT EXISTS sync_runs (
     items_fetched       INTEGER NOT NULL DEFAULT 0,
     error_summary       TEXT                 
 );
+
+CREATE TABLE IF NOT EXISTS analyses (
+  id                BIGSERIAL PRIMARY KEY,
+  bounty_id         BIGINT NOT NULL UNIQUE
+                      REFERENCES bounties(id) ON DELETE CASCADE,
+  complexity        TEXT NOT NULL
+                      CHECK (complexity IN ('Easy', 'Medium', 'Hard')),
+  reason            TEXT NOT NULL,
+  summary           TEXT NOT NULL,
+  skills_needed     TEXT[] NOT NULL DEFAULT '{}',
+  files_to_check    TEXT[] NOT NULL DEFAULT '{}',
+  approaches        TEXT[] NOT NULL DEFAULT '{}',
+  risks             TEXT[] NOT NULL DEFAULT '{}',
+  confidence        TEXT NOT NULL
+                      CHECK (confidence IN ('Low', 'Medium', 'High')),
+  model             TEXT NOT NULL,
+  issue_updated_at  TIMESTAMPTZ NOT NULL,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ai_usage (
+  id                  BIGSERIAL PRIMARY KEY,
+  bounty_id           BIGINT REFERENCES bounties(id) ON DELETE SET NULL,
+  model               TEXT NOT NULL,
+  input_tokens        INTEGER NOT NULL DEFAULT 0,
+  output_tokens       INTEGER NOT NULL DEFAULT 0,
+  estimated_cost_usd  NUMERIC(10, 6) NOT NULL DEFAULT 0,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_usage_created_at
+  ON ai_usage (created_at);

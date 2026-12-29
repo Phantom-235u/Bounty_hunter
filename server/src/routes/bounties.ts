@@ -1,7 +1,27 @@
 import { Router } from "express";
 import type pg from "pg";
 import { z } from "zod";
+import {
+    getAnalysisByBountyId,
+    getDailyAiUsage,
+    recordAiUsage,
+    upsertAnalysis,
+} from "../queries/analyses.ts";
 import { getBountyById, listBounties } from "../queries/bountiesRead.ts";
+import type { AnalyzeFn } from "../services/analyze.ts";
+import type {
+    AnalysisContextInput,
+    BuiltAnalysisContext,
+} from "../services/analysisContext.ts";
+import type { RateLimitDecision } from "../services/rateLimit.ts";
+
+export interface AnalysisDeps {
+    analyze: AnalyzeFn | null;
+    buildContext: (input: AnalysisContextInput) => Promise<BuiltAnalysisContext>;
+    checkRateLimit: (key: string) => RateLimitDecision;
+    dailyMaxRequests: number;
+    dailyCapUsd: number;
+}
 
 const listQuerySchema = z
     .object({
@@ -53,7 +73,10 @@ function parseStacks(raw: string | string[] | undefined): string[] {
     ];
 }
 
-export function createBountiesRouter(pool: pg.Pool): Router {
+export function createBountiesRouter(
+    pool: pg.Pool,
+    analysisDeps?: AnalysisDeps
+): Router {
     const router = Router();
 
     router.get("/", async (req, res) => {
@@ -71,21 +94,10 @@ export function createBountiesRouter(pool: pg.Pool): Router {
 
         const q = parsed.data;
 
-        // Phase 5 adds the analyses table; until then no bounty has a complexity rating
-        if (q.complexity) {
-            res.json({
-                items: [],
-                page: q.page,
-                limit: q.limit,
-                total: 0,
-                totalPages: 0,
-            });
-            return;
-        }
-
         const result = await listBounties(pool, {
             status: q.status,
             stacks: parseStacks(q.stack),
+            complexity: q.complexity,
             minPrize: q.minPrize,
             maxPrize: q.maxPrize,
             search: q.search || undefined,
@@ -117,6 +129,84 @@ export function createBountiesRouter(pool: pg.Pool): Router {
         }
 
         res.json(bounty);
+    });
+
+    router.post("/:id/analyze", async (req, res) => {
+        const parsedId = idParamSchema.safeParse(req.params.id);
+        if (!parsedId.success) {
+            res.status(400).json({
+                error: "Invalid bounty id",
+                details: parsedId.error.issues.map((issue) => ({
+                    field: "id",
+                    message: issue.message,
+                })),
+            });
+            return;
+        }
+
+        const bounty = await getBountyById(pool, parsedId.data);
+        if (!bounty) {
+            res.status(404).json({ error: "Bounty not found" });
+            return;
+        }
+
+        // Return cached analysis immediately if issue has not changed
+        const cached = await getAnalysisByBountyId(pool, bounty.id);
+        if (
+            cached &&
+            Date.parse(cached.issueUpdatedAt) === Date.parse(bounty.issueUpdatedAt)
+        ) {
+            res.json({ analysis: cached, cached: true });
+            return;
+        }
+
+        if (!analysisDeps || !analysisDeps.analyze) {
+            res.status(503).json({
+                error: "AI analysis is not configured. Set GEMINI_API_KEY in .env.",
+            });
+            return;
+        }
+
+        const limitDecision = analysisDeps.checkRateLimit(req.ip || "local");
+        if (!limitDecision.allowed) {
+            res.setHeader("Retry-After", String(limitDecision.retryAfterSeconds));
+            res.status(429).json({
+                error: `Too many analysis requests. Retry in ${limitDecision.retryAfterSeconds}s.`,
+            });
+            return;
+        }
+
+        const usage = await getDailyAiUsage(pool);
+        if (
+            usage.requestsToday >= analysisDeps.dailyMaxRequests ||
+            usage.costUsdToday >= analysisDeps.dailyCapUsd
+        ) {
+            res.status(429).json({
+                error:
+                    "Daily AI analysis limit reached. Cached analyses are still available.",
+            });
+            return;
+        }
+
+        const context = await analysisDeps.buildContext({
+            repo: bounty.repo,
+            issueNumber: bounty.issueNumber,
+            title: bounty.title,
+            body: bounty.body,
+            labels: bounty.labels,
+            stackTags: bounty.stackTags,
+        });
+
+        const result = await analysisDeps.analyze(context.promptData);
+        await recordAiUsage(pool, bounty.id, result);
+        const saved = await upsertAnalysis(
+            pool,
+            bounty.id,
+            result,
+            bounty.issueUpdatedAt
+        );
+
+        res.json({ analysis: saved, cached: false });
     });
 
     return router;

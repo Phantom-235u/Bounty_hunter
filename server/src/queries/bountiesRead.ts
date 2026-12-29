@@ -1,5 +1,6 @@
 import type pg from "pg";
 import type { BountyStatus, LinkedPr } from "../services/verify.ts";
+import { getAnalysisByBountyId, type StoredAnalysis } from "./analyses.ts";
 
 export type BountySort =
     | "updated_desc"
@@ -17,6 +18,7 @@ export interface BountyListFilters {
     sort: BountySort;
     page: number;
     limit: number;
+    complexity?: "Easy" | "Medium" | "Hard";
 }
 
 export interface BountySummary {
@@ -46,13 +48,14 @@ export interface BountySummary {
     issueCreatedAt: string;
     issueUpdatedAt: string;
     lastCheckedAt: string;
+    complexity: "Easy" | "Medium" | "Hard" | null;
 }
 
 export interface BountyDetail extends BountySummary {
     body: string | null;
     linkedPrs: LinkedPr[];
     repoCreatedAt: string | null;
-    analysis: null;
+    analysis: StoredAnalysis | null;
 }
 
 export interface PaginatedBounties {
@@ -95,14 +98,15 @@ interface BountyRow {
     issue_created_at: Date;
     issue_updated_at: Date;
     last_checked_at: Date;
+    complexity?: "Easy" | "Medium" | "Hard" | null;
 }
 
 const SORT_COLUMNS: Record<BountySort, string> = {
-    updated_desc: "issue_updated_at DESC, id DESC",
-    updated_asc: "issue_updated_at ASC, id ASC",
-    prize_desc: "amount DESC NULLS LAST, issue_updated_at DESC",
-    prize_asc: "amount ASC NULLS LAST, issue_updated_at DESC",
-    created_desc: "issue_created_at DESC, id DESC",
+    updated_desc: "b.issue_updated_at DESC, b.id DESC",
+    updated_asc: "b.issue_updated_at ASC, b.id ASC",
+    prize_desc: "b.amount DESC NULLS LAST, b.issue_updated_at DESC, b.id DESC",
+    prize_asc: "b.amount ASC NULLS LAST, b.issue_updated_at DESC, b.id DESC",
+    created_desc: "b.issue_created_at DESC, b.id DESC",
 };
 
 function mapRowToSummary(row: BountyRow): BountySummary {
@@ -137,6 +141,7 @@ function mapRowToSummary(row: BountyRow): BountySummary {
         isCrowded: row.assignees.length > 0 || row.has_open_pr,
         commentCount: row.comment_count,
         repoStars: row.repo_stars,
+        complexity: row.complexity ?? null,
         state: row.state,
         issueCreatedAt: row.issue_created_at.toISOString(),
         issueUpdatedAt: row.issue_updated_at.toISOString(),
@@ -148,33 +153,38 @@ export async function listBounties(
     pool: pg.Pool,
     filters: BountyListFilters
 ): Promise<PaginatedBounties> {
-    const conditions: string[] = ["state = 'open'", "has_merged_fix = FALSE"];
+    const conditions: string[] = ["b.state = 'open'", "b.has_merged_fix = FALSE"];
     const params: unknown[] = [];
 
     if (filters.status !== "all") {
         params.push(filters.status);
-        conditions.push(`status = $${params.length}`);
+        conditions.push(`b.status = $${params.length}`);
     }
 
     if (filters.stacks.length > 0) {
         params.push(filters.stacks);
-        conditions.push(`stack_tags && $${params.length}::text[]`);
+        conditions.push(`b.stack_tags && $${params.length}::text[]`);
+    }
+
+    if (filters.complexity) {
+        params.push(filters.complexity);
+        conditions.push(`a.complexity = $${params.length}`);
     }
 
     if (filters.minPrize !== undefined) {
         params.push(filters.minPrize);
-        conditions.push(`amount >= $${params.length}`);
+        conditions.push(`b.amount >= $${params.length}`);
     }
 
     if (filters.maxPrize !== undefined) {
         params.push(filters.maxPrize);
-        conditions.push(`amount <= $${params.length}`);
+        conditions.push(`b.amount <= $${params.length}`);
     }
 
     if (filters.search) {
         params.push(`%${filters.search}%`);
         conditions.push(
-            `(title ILIKE $${params.length} OR repo ILIKE $${params.length})`
+            `(b.title ILIKE $${params.length} OR b.repo ILIKE $${params.length})`
         );
     }
 
@@ -182,7 +192,12 @@ export async function listBounties(
     const orderBy = SORT_COLUMNS[filters.sort];
 
     const countResult = await pool.query<{ count: string }>(
-        `SELECT COUNT(*) AS count FROM bounties ${whereClause}`,
+        `
+    SELECT COUNT(*) AS count
+    FROM bounties b
+    LEFT JOIN analyses a ON a.bounty_id = b.id
+    ${whereClause}
+    `,
         params
     );
     const total = Number(countResult.rows[0]?.count ?? "0");
@@ -195,11 +210,13 @@ export async function listBounties(
     const dataResult = await pool.query<BountyRow>(
         `
     SELECT
-      id, source, repo, issue_number, url, title, language, labels,
-      stack_tags, stack_details, amount, currency, status, status_reasons,
-      assignees, linked_prs, has_open_pr, has_merged_fix, comment_count,
-      repo_stars, state, issue_created_at, issue_updated_at, last_checked_at
-    FROM bounties
+      b.id, b.source, b.repo, b.issue_number, b.url, b.title, b.language, b.labels,
+      b.stack_tags, b.stack_details, b.amount, b.currency, b.status, b.status_reasons,
+      b.assignees, b.linked_prs, b.has_open_pr, b.has_merged_fix, b.comment_count,
+      b.repo_stars, a.complexity, b.state, b.issue_created_at, b.issue_updated_at,
+      b.last_checked_at
+    FROM bounties b
+    LEFT JOIN analyses a ON a.bounty_id = b.id
     ${whereClause}
     ORDER BY ${orderBy}
     LIMIT $${limitIdx} OFFSET $${offsetIdx}
@@ -223,13 +240,14 @@ export async function getBountyById(
     const result = await pool.query<BountyRow>(
         `
     SELECT
-      id, source, repo, issue_number, url, title, body, language, labels,
-      stack_tags, stack_details, amount, currency, status, status_reasons,
-      assignees, linked_prs, has_open_pr, has_merged_fix, comment_count,
-      repo_stars, repo_created_at, state, issue_created_at, issue_updated_at,
-      last_checked_at
-    FROM bounties
-    WHERE id = $1
+      b.id, b.source, b.repo, b.issue_number, b.url, b.title, b.body, b.language,
+      b.labels, b.stack_tags, b.stack_details, b.amount, b.currency, b.status,
+      b.status_reasons, b.assignees, b.linked_prs, b.has_open_pr, b.has_merged_fix,
+      b.comment_count, b.repo_stars, a.complexity, b.repo_created_at, b.state,
+      b.issue_created_at, b.issue_updated_at, b.last_checked_at
+    FROM bounties b
+    LEFT JOIN analyses a ON a.bounty_id = b.id
+    WHERE b.id = $1
     `,
         [id]
     );
@@ -237,12 +255,14 @@ export async function getBountyById(
     const row = result.rows[0];
     if (!row) return null;
 
+    const analysis = await getAnalysisByBountyId(pool, id);
+
     return {
         ...mapRowToSummary(row),
         body: row.body ?? null,
         linkedPrs: Array.isArray(row.linked_prs) ? row.linked_prs : [],
         repoCreatedAt: row.repo_created_at ? row.repo_created_at.toISOString() : null,
-        analysis: null,
+        analysis,
     };
 }
 
