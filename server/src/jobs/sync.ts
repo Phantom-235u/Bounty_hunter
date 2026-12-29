@@ -1,55 +1,251 @@
+import {
+    finishSyncRun,
+    getCachedEtag,
+    getStoredOpenBounties,
+    markBountyClosed,
+    saveCachedEtag,
+    startSyncRun,
+    upsertBounty,
+} from "../queries/bounties.ts";
+import { createPool } from "../queries/db.ts";
+import { classifyStack } from "../services/classify.ts";
+import { verifyBounty } from "../services/verify.ts";
 import { createGitHubSource } from "../sources/github.ts";
+import {
+    createGitHubDetailsClient,
+    matchLinkedPrs,
+} from "../sources/githubDetails.ts";
 import type { BountySource } from "../sources/types.ts";
+
+function makeIssueKey(repo: string, issueNumber: number): string {
+    return `${repo}#${issueNumber}`;
+}
 
 async function main(): Promise<void> {
     const token = process.env.GITHUB_TOKEN?.trim();
+    const databaseUrl = process.env.DATABASE_URL?.trim();
+    const force = process.argv.includes("--force");
+
     if (!token) {
         throw new Error(
             "GITHUB_TOKEN is missing or empty. Set it in the root .env file."
         );
     }
+    if (!databaseUrl) {
+        throw new Error(
+            "DATABASE_URL is missing or empty. Set it in the root .env file."
+        );
+    }
+
+    const pool = createPool(databaseUrl);
+    const runId = await startSyncRun(pool);
+
+    let aborted = false;
+    const handleAbort = () => {
+        aborted = true;
+        console.warn("\nAbort requested — finishing current item cleanly...");
+    };
+    process.once("SIGINT", handleAbort);
+    process.once("SIGTERM", handleAbort);
 
     const sources: BountySource[] = [
         createGitHubSource({ token, perPage: 30, maxPages: 1 }),
     ];
+    const details = createGitHubDetailsClient(token);
 
     let totalFetched = 0;
+    let upserted = 0;
+    let skippedUnchanged = 0;
+    let closedCount = 0;
+    let errorCount = 0;
+    const counts = { verified: 0, unconfirmed: 0, suspicious: 0 };
+    const seenOpenKeys = new Set<string>();
 
-    for (const source of sources) {
-        console.log(`\nRunning source: ${source.name}`);
-        try {
-            const bounties = await source.fetchBounties();
-            totalFetched += bounties.length;
+    try {
+        const storedOpen = await getStoredOpenBounties(pool);
+        const storedByKey = new Map(
+            storedOpen.map((row) => [makeIssueKey(row.repo, row.issueNumber), row])
+        );
 
-            for (const bounty of bounties) {
-                const assigneeText =
-                    bounty.assignees.length > 0
-                        ? bounty.assignees.join(", ")
-                        : "unassigned";
+        for (const source of sources) {
+            if (aborted) break;
+            console.log(`\nRunning source: ${source.name}${force ? " (force)" : ""}`);
+            const rawBounties = await source.fetchBounties();
+            totalFetched += rawBounties.length;
 
-                console.log(
-                    [
-                        `----------------------------------------`,
-                        `${bounty.repo}#${bounty.issueNumber} — ${bounty.title}`,
-                        `  URL:       ${bounty.url}`,
-                        `  Labels:    ${bounty.labels.join(", ") || "none"}`,
-                        `  Assignees: ${assigneeText}`,
-                        `  Comments:  ${bounty.commentCount}`,
-                        `  Updated:   ${bounty.updatedAt}`,
-                    ].join("\n")
-                );
+            for (const raw of rawBounties) {
+                if (aborted) break;
+                const key = makeIssueKey(raw.repo, raw.issueNumber);
+                seenOpenKeys.add(key);
+
+                const existing = storedByKey.get(key);
+                if (
+                    !force &&
+                    existing &&
+                    Date.parse(existing.issueUpdatedAt) === Date.parse(raw.updatedAt)
+                ) {
+                    skippedUnchanged += 1;
+                    continue;
+                }
+
+                try {
+                    // Sequential calls per issue avoid GitHub secondary rate-limit bursts
+                    const comments = await details.fetchAllComments(
+                        raw.repo,
+                        raw.issueNumber
+                    );
+                    const repoPrs = await details.fetchRepoPrs(raw.repo);
+                    const repoSnapshot = await details.fetchRepoSnapshot(raw.repo);
+
+                    const trustedBotBodies = comments
+                        .filter(
+                            (c) =>
+                                c.authorLogin.toLowerCase() === "algora-pbc[bot]" &&
+                                c.authorType === "Bot"
+                        )
+                        .map((c) => c.body);
+
+                    const linkedPrs = matchLinkedPrs(
+                        raw.issueNumber,
+                        repoPrs,
+                        trustedBotBodies
+                    );
+
+                    const verification = verifyBounty({
+                        repo: raw.repo,
+                        title: raw.title,
+                        body: raw.body,
+                        labels: raw.labels,
+                        assignees: raw.assignees,
+                        state: raw.state,
+                        comments,
+                        linkedPrs,
+                        repoStars: repoSnapshot.stars,
+                        repoCreatedAt: repoSnapshot.createdAt,
+                    });
+
+                    const languages = [...repoSnapshot.languages];
+                    if (
+                        repoSnapshot.primaryLanguage &&
+                        !languages.includes(repoSnapshot.primaryLanguage)
+                    ) {
+                        languages.unshift(repoSnapshot.primaryLanguage);
+                    }
+
+                    const classification = classifyStack({
+                        languages,
+                        filePaths: repoSnapshot.filePaths,
+                        packageDependencies: repoSnapshot.packageDependencies,
+                        issueTitle: raw.title,
+                        issueBody: raw.body,
+                    });
+
+                    await upsertBounty(pool, {
+                        source: raw.source,
+                        repo: raw.repo,
+                        issueNumber: raw.issueNumber,
+                        url: raw.url,
+                        title: raw.title,
+                        body: raw.body,
+                        language: repoSnapshot.primaryLanguage,
+                        labels: raw.labels,
+                        stackTags: classification.tags,
+                        stackDetails: classification.details,
+                        amount: verification.amount,
+                        currency: verification.currency,
+                        status: verification.status,
+                        statusReasons: verification.reasons,
+                        assignees: raw.assignees,
+                        linkedPrs,
+                        hasOpenPr: verification.hasOpenPr,
+                        hasMergedFix: verification.hasMergedFix,
+                        commentCount: raw.commentCount,
+                        repoStars: repoSnapshot.stars,
+                        repoCreatedAt: repoSnapshot.createdAt,
+                        state: raw.state,
+                        issueCreatedAt: raw.createdAt,
+                        issueUpdatedAt: raw.updatedAt,
+                    });
+
+                    upserted += 1;
+                    counts[verification.status] += 1;
+
+                    console.log(
+                        `  [${verification.status.toUpperCase()}] ${key} | stacks=${classification.tags.join(",")} | amount=${verification.amount ?? "-"} | prs=${linkedPrs.length} | crowded=${verification.isCrowded}`
+                    );
+                } catch (error) {
+                    errorCount += 1;
+                    console.error(`  [ERROR] Failed to process ${key}:`, error);
+                }
             }
-
-            console.log(
-                `\n[${source.name}] Done: ${bounties.length} issue(s) printed.`
-            );
-        } catch (error) {
-            console.error(`[${source.name}] Failed:`, error);
-            process.exitCode = 1;
         }
-    }
 
-    console.log(`\nSync finished. Total issues fetched: ${totalFetched}`);
+        if (!aborted) {
+            for (const stored of storedOpen) {
+                if (aborted) break;
+                const key = makeIssueKey(stored.repo, stored.issueNumber);
+                if (seenOpenKeys.has(key)) continue;
+
+                const cacheKey = `issue:${key}`;
+                try {
+                    const cachedEtag = await getCachedEtag(pool, cacheKey);
+                    const check = await details.fetchIssueState(
+                        stored.repo,
+                        stored.issueNumber,
+                        cachedEtag
+                    );
+
+                    if (check.notModified) continue;
+                    if (check.etag) {
+                        await saveCachedEtag(pool, cacheKey, check.etag);
+                    }
+                    if (check.state === "closed") {
+                        await markBountyClosed(
+                            pool,
+                            stored.repo,
+                            stored.issueNumber,
+                            "Issue closed on GitHub (detected during sync re-check)."
+                        );
+                        closedCount += 1;
+                        console.log(`  [CLOSED] ${key}`);
+                    }
+                } catch (error) {
+                    errorCount += 1;
+                    console.error(`  [ERROR] Failed to re-check ${key}:`, error);
+                }
+            }
+        }
+
+        if (aborted) {
+            await finishSyncRun(
+                pool,
+                runId,
+                "failed",
+                totalFetched,
+                "Aborted by user."
+            );
+            process.exitCode = 1;
+        } else {
+            const summary =
+                errorCount > 0 ? `Completed with ${errorCount} item error(s).` : null;
+            await finishSyncRun(pool, runId, "succeeded", totalFetched, summary);
+        }
+
+        console.log(
+            `\nSync ${aborted ? "aborted" : "complete"}: fetched=${totalFetched}, upserted=${upserted}, skipped_unchanged=${skippedUnchanged}, closed=${closedCount}, errors=${errorCount}`
+        );
+        console.log(
+            `Status breakdown (this run): verified=${counts.verified}, unconfirmed=${counts.unconfirmed}, suspicious=${counts.suspicious}`
+        );
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await finishSyncRun(pool, runId, "failed", totalFetched, message);
+        throw error;
+    } finally {
+        process.removeListener("SIGINT", handleAbort);
+        process.removeListener("SIGTERM", handleAbort);
+        await pool.end();
+    }
 }
 
 main().catch((error) => {

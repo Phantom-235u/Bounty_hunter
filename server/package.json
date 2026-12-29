@@ -4,13 +4,18 @@
   "type": "module",
   "scripts": {
     "sync": "node --env-file=../.env src/jobs/sync.ts",
-    "typecheck": "tsc --noEmit"
+    "migrate": "node --env-file=../.env src/jobs/migrate.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
-    "octokit": "^5.0.7"
+    "octokit": "^5.0.7",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
-    "typescript": "^7.1.2"
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }
