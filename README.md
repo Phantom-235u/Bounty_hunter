@@ -68,7 +68,10 @@ Bounty Finder solves those problems with deterministic verification, repo-health
 
 ## Screenshots
 
+> **Live preview unavailable** — Bounty Finder is a local-first app that runs with your own PostgreSQL database and read-only GitHub token.
+
 ![Bounty Finder list view (Day mode)](docs/list-day.png)
+![Bounty Finder list view (Night mode)](docs/list-night.png)
 ![Bounty Finder detail view and AI complexity analysis](docs/detail-analysis.png)
 
 ---
