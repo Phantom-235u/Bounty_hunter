@@ -12,6 +12,7 @@ export type BountySort =
 export interface BountyListFilters {
     status: BountyStatus | "all";
     stacks: string[];
+    source?: string;
     minPrize?: number;
     maxPrize?: number;
     search?: string;
@@ -69,6 +70,14 @@ export interface PaginatedBounties {
 export interface LastSyncHealth {
     lastSuccessfulSyncAt: string | null;
     itemsFetched: number | null;
+}
+
+export interface BountyStats {
+    totalOpen: number;
+    verified: number;
+    unconfirmed: number;
+    suspicious: number;
+    sources: Array<{ name: string; count: number }>;
 }
 
 interface BountyRow {
@@ -164,6 +173,11 @@ export async function listBounties(
     if (filters.stacks.length > 0) {
         params.push(filters.stacks);
         conditions.push(`b.stack_tags && $${params.length}::text[]`);
+    }
+
+    if (filters.source) {
+        params.push(filters.source);
+        conditions.push(`b.source = $${params.length}`);
     }
 
     if (filters.complexity) {
@@ -286,5 +300,53 @@ export async function getLastSuccessfulSync(
     return {
         lastSuccessfulSyncAt: row ? row.finished_at.toISOString() : null,
         itemsFetched: row ? row.items_fetched : null,
+    };
+}
+
+export async function getBountyStats(pool: pg.Pool): Promise<BountyStats> {
+    const statusResult = await pool.query<{
+        status: BountyStatus;
+        count: string;
+    }>(
+        `
+    SELECT status, COUNT(*)::text AS count
+    FROM bounties
+    WHERE state = 'open' AND has_merged_fix = FALSE
+    GROUP BY status
+    `
+    );
+
+    const sourceResult = await pool.query<{
+        source: string;
+        count: string;
+    }>(
+        `
+    SELECT source, COUNT(*)::text AS count
+    FROM bounties
+    WHERE state = 'open' AND has_merged_fix = FALSE
+    GROUP BY source
+    ORDER BY COUNT(*) DESC, source ASC
+    `
+    );
+
+    const counts: Record<BountyStatus, number> = {
+        verified: 0,
+        unconfirmed: 0,
+        suspicious: 0,
+    };
+
+    for (const row of statusResult.rows) {
+        counts[row.status] = Number(row.count);
+    }
+
+    return {
+        totalOpen: counts.verified + counts.unconfirmed + counts.suspicious,
+        verified: counts.verified,
+        unconfirmed: counts.unconfirmed,
+        suspicious: counts.suspicious,
+        sources: sourceResult.rows.map((row) => ({
+            name: row.source,
+            count: Number(row.count),
+        })),
     };
 }

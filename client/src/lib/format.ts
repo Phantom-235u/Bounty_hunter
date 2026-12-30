@@ -65,3 +65,13 @@ export function isSafeHttpUrl(url: string): boolean {
         return false;
     }
 }
+
+export function formatSourceLabel(source: string): string {
+    if (source === "github-label") return "GitHub";
+    if (source === "github-direct-bounty") return "GitHub Direct";
+    if (source === "superteam-earn") return "Superteam";
+    if (source.startsWith("github-label-")) {
+        return `GitHub · ${source.replace("github-label-", "")}`;
+    }
+    return source;
+}

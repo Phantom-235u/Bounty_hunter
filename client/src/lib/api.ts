@@ -86,6 +86,22 @@ export const healthSchema = z.object({
     itemsFetched: z.number().nullable(),
 });
 
+export const metaSchema = z.object({
+    stacks: z.array(z.string()),
+    sources: z.array(
+        z.object({
+            name: z.string(),
+            count: z.number(),
+        })
+    ),
+    stats: z.object({
+        totalOpen: z.number(),
+        verified: z.number(),
+        unconfirmed: z.number(),
+        suspicious: z.number(),
+    }),
+});
+
 export type BountyStatus = z.infer<typeof bountyStatusSchema>;
 export type Complexity = z.infer<typeof complexitySchema>;
 export type Analysis = z.infer<typeof analysisSchema>;
@@ -94,6 +110,7 @@ export type BountySummary = z.infer<typeof bountySummarySchema>;
 export type BountyDetail = z.infer<typeof bountyDetailSchema>;
 export type PaginatedBounties = z.infer<typeof paginatedBountiesSchema>;
 export type HealthResponse = z.infer<typeof healthSchema>;
+export type MetaResponse = z.infer<typeof metaSchema>;
 
 export type BountySort =
     | "updated_desc"
@@ -105,6 +122,7 @@ export type BountySort =
 export interface BountyQueryParams {
     status: BountyStatus | "all";
     stacks: string[];
+    source?: string;
     complexity?: Complexity | "all";
     minPrize?: string;
     maxPrize?: string;
@@ -140,6 +158,10 @@ export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
     return fetchJson("/api/health", healthSchema, { signal });
 }
 
+export function fetchMeta(signal?: AbortSignal): Promise<MetaResponse> {
+    return fetchJson("/api/meta", metaSchema, { signal });
+}
+
 export function fetchBounties(
     params: BountyQueryParams,
     signal?: AbortSignal
@@ -152,6 +174,9 @@ export function fetchBounties(
 
     if (params.stacks.length > 0) {
         qs.set("stack", params.stacks.join(","));
+    }
+    if (params.source && params.source !== "all") {
+        qs.set("source", params.source);
     }
     if (params.complexity && params.complexity !== "all") {
         qs.set("complexity", params.complexity);

@@ -76,6 +76,43 @@ describe("Bounty Finder API", () => {
         });
     });
 
+    it("GET /api/meta returns config-driven stacks, sources, and open stats", async () => {
+        const pool = makeFakePool(async (sql) => {
+            if (sql.includes("GROUP BY status")) {
+                return {
+                    rows: [
+                        { status: "verified", count: "12" },
+                        { status: "unconfirmed", count: "19" },
+                        { status: "suspicious", count: "20" },
+                    ],
+                };
+            }
+            return {
+                rows: [
+                    { source: "github-label", count: "30" },
+                    { source: "superteam-earn", count: "5" },
+                ],
+            };
+        });
+
+        const res = await request(createApp(pool)).get("/api/meta");
+
+        expect(res.status).toBe(200);
+        expect(res.body.stacks).toContain("MERN");
+        expect(res.body.stacks).toContain("Rust");
+        expect(res.body.stacks).toContain("Other");
+        expect(res.body.sources).toEqual([
+            { name: "github-label", count: 30 },
+            { name: "superteam-earn", count: 5 },
+        ]);
+        expect(res.body.stats).toEqual({
+            totalOpen: 51,
+            verified: 12,
+            unconfirmed: 19,
+            suspicious: 20,
+        });
+    });
+
     it("GET /api/bounties defaults to verified, hides closed/merged, and computes PR counts", async () => {
         const pool = makeFakePool(async (sql) => {
             if (sql.includes("COUNT(*)")) {

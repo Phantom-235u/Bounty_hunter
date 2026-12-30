@@ -22,6 +22,63 @@ function makeIssueKey(repo: string, issueNumber: number): string {
     return `${repo}#${issueNumber}`;
 }
 
+function parseCsvEnv(raw: string | undefined, fallback: string[]): string[] {
+    if (!raw || !raw.trim()) return fallback;
+    return [
+        ...new Set(
+            raw
+                .split(",")
+                .map((item) => item.trim())
+                .filter(Boolean)
+        ),
+    ];
+}
+
+function buildGitHubLabelSources(token: string): BountySource[] {
+    const labels = parseCsvEnv(process.env.GITHUB_BOUNTY_LABELS, [
+        "💎 Bounty",
+        "bounty",
+    ]);
+    const excludedRepos = parseCsvEnv(process.env.GITHUB_EXCLUDED_REPOS, [
+        "ClankerNation/OpenAgents",
+        "UnsafeLabs/Bounty-Hunters",
+    ]);
+    const rawMaxPages = Number(process.env.GITHUB_MAX_PAGES || "1");
+    const maxPages =
+        Number.isInteger(rawMaxPages) && rawMaxPages >= 1 && rawMaxPages <= 10
+            ? rawMaxPages
+            : 1;
+
+    const excludeClause = excludedRepos
+        .map((repo) => `-repo:${repo}`)
+        .join(" ");
+
+    return labels.map((label, index) => {
+        const quotedLabel = /\s|[^\x20-\x7e]/.test(label) ? `"${label}"` : label;
+        const prevExcludes = labels
+            .slice(0, index)
+            .map((prev) =>
+                `-label:${/\s|[^\x20-\x7e]/.test(prev) ? `"${prev}"` : prev}`
+            )
+            .join(" ");
+        const slug = label
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "");
+        const name =
+            label === "💎 Bounty"
+                ? "github-label"
+                : label.toLowerCase() === "bounty"
+                    ? "github-direct-bounty"
+                    : `github-label-${slug || index + 1}`;
+        const query = ["is:issue", "is:open", `label:${quotedLabel}`, prevExcludes, excludeClause]
+            .filter(Boolean)
+            .join(" ");
+
+        return createGitHubSource({ token, name, query, perPage: 50, maxPages });
+    });
+}
+
 async function main(): Promise<void> {
     const token = process.env.GITHUB_TOKEN?.trim();
     const databaseUrl = process.env.DATABASE_URL?.trim();
@@ -49,17 +106,9 @@ async function main(): Promise<void> {
     process.once("SIGINT", handleAbort);
     process.once("SIGTERM", handleAbort);
 
-    const sources: BountySource[] = [
-        createGitHubSource({ token, perPage: 50, maxPages: 1 }),
-        createGitHubSource({
-            token,
-            name: "github-direct-bounty",
-            query:
-                'is:issue is:open label:bounty -label:"💎 Bounty" -repo:ClankerNation/OpenAgents -repo:UnsafeLabs/Bounty-Hunters',
-            perPage: 50,
-            maxPages: 1,
-        }),
-    ];
+    const enableSuperteam =
+        (process.env.ENABLE_SUPERTEAM?.trim().toLowerCase() ?? "true") !== "false";
+    const sources: BountySource[] = buildGitHubLabelSources(token);
     const details = createGitHubDetailsClient(token);
 
     let totalFetched = 0;
@@ -193,7 +242,7 @@ async function main(): Promise<void> {
             }
         }
 
-        if (!aborted) {
+        if (!aborted && enableSuperteam) {
             console.log("\nRunning source: superteam-earn");
             try {
                 const st = await syncSuperteamListings(pool);

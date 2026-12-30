@@ -5,6 +5,7 @@ import {
     type AnalysisDeps,
 } from "./routes/bounties.ts";
 import { createHealthRouter } from "./routes/health.ts";
+import { createMetaRouter } from "./routes/meta.ts";
 
 export function createApp(
     pool: pg.Pool,
@@ -16,6 +17,7 @@ export function createApp(
     app.use(express.json({ limit: "100kb" }));
 
     app.use("/api/health", createHealthRouter(pool));
+    app.use("/api/meta", createMetaRouter(pool));
     app.use("/api/bounties", createBountiesRouter(pool, analysisDeps));
 
     app.use((_req, res) => {

@@ -29,6 +29,7 @@ const listQuerySchema = z
             .enum(["verified", "unconfirmed", "suspicious", "all"])
             .default("verified"),
         stack: z.union([z.string(), z.array(z.string())]).optional(),
+        source: z.string().trim().min(1).max(60).optional(),
         complexity: z.enum(["Easy", "Medium", "Hard"]).optional(),
         minPrize: z.coerce.number().min(0).optional(),
         maxPrize: z.coerce.number().min(0).optional(),
@@ -97,6 +98,7 @@ export function createBountiesRouter(
         const result = await listBounties(pool, {
             status: q.status,
             stacks: parseStacks(q.stack),
+            source: q.source || undefined,
             complexity: q.complexity,
             minPrize: q.minPrize,
             maxPrize: q.maxPrize,

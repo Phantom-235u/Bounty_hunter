@@ -1,88 +1,57 @@
 {
-    "MERN": {
-        "languages": [],
-        "files": [],
-        "extensions": [],
-        "keywords": [],
-        "parts": {
-            "MongoDB": {
-                "packageDeps": [
-                    "mongodb",
-                    "mongoose"
-                ],
-                "keywords": [
-                    "mongodb",
-                    "mongoose",
-                    "mongo"
-                ]
-            },
-            "Express": {
-                "packageDeps": [
-                    "express"
-                ],
-                "keywords": [
-                    "express"
-                ]
-            },
-            "React": {
-                "packageDeps": [
-                    "react",
-                    "react-dom"
-                ],
-                "keywords": [
-                    "react",
-                    "jsx",
-                    "tsx"
-                ]
-            },
-            "Node.js": {
-                "hasPackageJson": true,
-                "languages": [
-                    "JavaScript",
-                    "TypeScript"
-                ],
-                "keywords": [
-                    "node.js",
-                    "nodejs"
-                ]
-            }
-        }
-    },
-    "Python": {
-        "languages": [
-            "Python"
-        ],
-        "files": [
-            "pyproject.toml",
-            "requirements.txt"
-        ],
-        "extensions": [
-            ".py"
-        ],
-        "keywords": [
-            "python",
-            "pytest",
-            "django",
-            "fastapi",
-            "flask"
-        ]
-    },
-    "C++": {
-        "languages": [
-            "C++"
-        ],
-        "files": [
-            "CMakeLists.txt"
-        ],
-        "extensions": [
-            ".cpp",
-            ".hpp",
-            ".cc",
-            ".hh"
-        ],
-        "keywords": [
-            "c++",
-            "cmake"
-        ]
+  "MERN": {
+    "languages": [],
+    "files": [],
+    "extensions": [],
+    "keywords": [],
+    "parts": {
+      "MongoDB": {
+        "packageDeps": ["mongodb", "mongoose"],
+        "keywords": ["mongodb", "mongoose", "mongo"]
+      },
+      "Express": {
+        "packageDeps": ["express"],
+        "keywords": ["express"]
+      },
+      "React": {
+        "packageDeps": ["react", "react-dom"],
+        "keywords": ["react", "jsx", "tsx"]
+      },
+      "Node.js": {
+        "hasPackageJson": true,
+        "languages": ["JavaScript", "TypeScript"],
+        "keywords": ["node.js", "nodejs"]
+      }
     }
+  },
+  "Python": {
+    "languages": ["Python"],
+    "files": ["pyproject.toml", "requirements.txt"],
+    "extensions": [".py"],
+    "keywords": ["python", "pytest", "django", "fastapi", "flask"]
+  },
+  "C++": {
+    "languages": ["C++"],
+    "files": ["CMakeLists.txt"],
+    "extensions": [".cpp", ".hpp", ".cc", ".hh"],
+    "keywords": ["c++", "cmake"]
+  },
+  "Rust": {
+    "languages": ["Rust"],
+    "files": ["Cargo.toml"],
+    "extensions": [".rs"],
+    "keywords": ["rust", "cargo", "tokio", "solana", "anchor"]
+  },
+  "Go": {
+    "languages": ["Go"],
+    "files": ["go.mod"],
+    "extensions": [".go"],
+    "keywords": ["golang"]
+  },
+  "Java": {
+    "languages": ["Java"],
+    "files": ["pom.xml", "build.gradle", "build.gradle.kts"],
+    "extensions": [".java"],
+    "keywords": ["spring", "maven", "gradle"]
+  }
 }
