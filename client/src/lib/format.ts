@@ -3,15 +3,24 @@ export function formatPrize(
     currency: string | null
 ): string {
     if (amount === null) return "Not confirmed";
-    const code = currency ?? "USD";
+    const code = (currency ?? "USD").toUpperCase();
     const hasCents = !Number.isInteger(amount);
 
-    return new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: code,
-        minimumFractionDigits: hasCents ? 2 : 0,
-        maximumFractionDigits: 2,
-    }).format(amount);
+    try {
+        return new Intl.NumberFormat("en-US", {
+            style: "currency",
+            currency: code,
+            minimumFractionDigits: hasCents ? 2 : 0,
+            maximumFractionDigits: 2,
+        }).format(amount);
+    } catch {
+        // Non-ISO crypto tokens like USDC, USDG, SOL throw RangeError in Intl
+        const formatted = new Intl.NumberFormat("en-US", {
+            minimumFractionDigits: hasCents ? 2 : 0,
+            maximumFractionDigits: 2,
+        }).format(amount);
+        return `${formatted} ${code}`;
+    }
 }
 
 export function formatAge(isoDate: string): string {

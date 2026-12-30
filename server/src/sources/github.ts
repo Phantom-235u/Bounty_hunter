@@ -1,11 +1,13 @@
 import { Octokit } from "octokit";
 import type { BountySource, RawBounty } from "./types.ts";
 
-const DEFAULT_QUERY = 'is:issue is:open label:"💎 Bounty"';
+const DEFAULT_QUERY =
+    'is:issue is:open label:"💎 Bounty" -repo:ClankerNation/OpenAgents -repo:UnsafeLabs/Bounty-Hunters';
 const REPO_API_PREFIX = "https://api.github.com/repos/";
 
 export interface GitHubSourceOptions {
     token: string;
+    name?: string;
     query?: string;
     perPage?: number;
     maxPages?: number;
@@ -19,6 +21,7 @@ function extractRepoName(repositoryUrl: string): string {
 }
 
 export function createGitHubSource(options: GitHubSourceOptions): BountySource {
+    const sourceName = options.name ?? "github-label";
     const query = options.query ?? DEFAULT_QUERY;
     const perPage = options.perPage ?? 30;
     const maxPages = options.maxPages ?? 1;
@@ -28,7 +31,7 @@ export function createGitHubSource(options: GitHubSourceOptions): BountySource {
     });
 
     return {
-        name: "github-label",
+        name: sourceName,
 
         async fetchBounties(): Promise<RawBounty[]> {
             const results: RawBounty[] = [];
@@ -48,7 +51,7 @@ export function createGitHubSource(options: GitHubSourceOptions): BountySource {
                 page += 1;
                 const remaining = response.headers["x-ratelimit-remaining"];
                 console.log(
-                    `[github-label] page ${page}: ${response.data.length} items (rate remaining: ${remaining ?? "unknown"})`
+                    `[${sourceName}] page ${page}: ${response.data.length} items (rate remaining: ${remaining ?? "unknown"})`
                 );
 
                 for (const item of response.data) {
@@ -63,7 +66,7 @@ export function createGitHubSource(options: GitHubSourceOptions): BountySource {
                     );
 
                     results.push({
-                        source: "github-label",
+                        source: sourceName,
                         repo: extractRepoName(item.repository_url),
                         issueNumber: item.number,
                         url: item.html_url,

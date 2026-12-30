@@ -188,16 +188,35 @@ export function createBountiesRouter(
             return;
         }
 
-        const context = await analysisDeps.buildContext({
-            repo: bounty.repo,
-            issueNumber: bounty.issueNumber,
-            title: bounty.title,
-            body: bounty.body,
-            labels: bounty.labels,
-            stackTags: bounty.stackTags,
-        });
+        let promptData: string;
+        if (bounty.source === "superteam-earn") {
+            promptData = [
+                "<untrusted_issue>",
+                `Source: Superteam Earn`,
+                `Sponsor/Repo: ${bounty.repo}`,
+                `Labels: ${bounty.labels.join(", ") || "none"}`,
+                `Detected stacks: ${bounty.stackTags.join(", ") || "none"}`,
+                `Title: ${bounty.title}`,
+                `Body:\n${bounty.body ?? "(empty)"}`,
+                "</untrusted_issue>",
+                "\n<untrusted_comments>(not fetched for Superteam Earn)</untrusted_comments>",
+                "\n<untrusted_contributing_guide>(not applicable)</untrusted_contributing_guide>",
+                "\n<untrusted_repo_tree>(no GitHub repo attached)</untrusted_repo_tree>",
+                "\n<untrusted_relevant_files>(no GitHub repo attached)</untrusted_relevant_files>",
+            ].join("\n");
+        } else {
+            const context = await analysisDeps.buildContext({
+                repo: bounty.repo,
+                issueNumber: bounty.issueNumber,
+                title: bounty.title,
+                body: bounty.body,
+                labels: bounty.labels,
+                stackTags: bounty.stackTags,
+            });
+            promptData = context.promptData;
+        }
 
-        const result = await analysisDeps.analyze(context.promptData);
+        const result = await analysisDeps.analyze(promptData);
         await recordAiUsage(pool, bounty.id, result);
         const saved = await upsertAnalysis(
             pool,

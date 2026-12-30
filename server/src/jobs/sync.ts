@@ -15,6 +15,7 @@ import {
     createGitHubDetailsClient,
     matchLinkedPrs,
 } from "../sources/githubDetails.ts";
+import { syncSuperteamListings } from "../sources/superteam.ts";
 import type { BountySource } from "../sources/types.ts";
 
 function makeIssueKey(repo: string, issueNumber: number): string {
@@ -49,7 +50,15 @@ async function main(): Promise<void> {
     process.once("SIGTERM", handleAbort);
 
     const sources: BountySource[] = [
-        createGitHubSource({ token, perPage: 30, maxPages: 1 }),
+        createGitHubSource({ token, perPage: 50, maxPages: 1 }),
+        createGitHubSource({
+            token,
+            name: "github-direct-bounty",
+            query:
+                'is:issue is:open label:bounty -label:"💎 Bounty" -repo:ClankerNation/OpenAgents -repo:UnsafeLabs/Bounty-Hunters',
+            perPage: 50,
+            maxPages: 1,
+        }),
     ];
     const details = createGitHubDetailsClient(token);
 
@@ -76,6 +85,7 @@ async function main(): Promise<void> {
             for (const raw of rawBounties) {
                 if (aborted) break;
                 const key = makeIssueKey(raw.repo, raw.issueNumber);
+                if (seenOpenKeys.has(key)) continue;
                 seenOpenKeys.add(key);
 
                 const existing = storedByKey.get(key);
@@ -184,8 +194,26 @@ async function main(): Promise<void> {
         }
 
         if (!aborted) {
+            console.log("\nRunning source: superteam-earn");
+            try {
+                const st = await syncSuperteamListings(pool);
+                totalFetched += st.fetched;
+                upserted += st.upserted;
+                counts.verified += st.verified;
+                counts.unconfirmed += st.unconfirmed;
+                console.log(
+                    `[superteam-earn] Done: fetched=${st.fetched}, upserted=${st.upserted} (verified=${st.verified}, unconfirmed=${st.unconfirmed})`
+                );
+            } catch (error) {
+                errorCount += 1;
+                console.error("  [ERROR] Failed to sync superteam-earn:", error);
+            }
+        }
+
+        if (!aborted) {
             for (const stored of storedOpen) {
                 if (aborted) break;
+                if (stored.repo.startsWith("superteam/")) continue;
                 const key = makeIssueKey(stored.repo, stored.issueNumber);
                 if (seenOpenKeys.has(key)) continue;
 
