@@ -6,8 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Planned (`1.1.0`)
-- Dedicated open-source contribution mode (`github-oss` source adapter) so unpaid `good first issue` / `help wanted` issues are cleanly separated from unconfirmed bounties.
+## [1.1.0] - 2026-12-30
+
+### Added
+- **Open-source contribution mode (`kind` column):** Additive idempotent migration adding `kind TEXT NOT NULL DEFAULT 'bounty' CHECK (kind IN ('bounty', 'contribution'))` plus composite index `idx_bounties_kind_status_state`.
+- **OSS sync & health assessment:** Configurable `GITHUB_OSS_LABELS` (default `good first issue,help wanted`) and `ENABLE_OSS` toggle in `.env`. Pure `assessContribution()` evaluator flags inactive repos (`>= 20` PRs, `0` merged) and non-human-only labels while marking healthy open repos as `Active` (without requiring a bounty bot comment). Dual-labeled issues stay categorized as `bounty`.
+- **API support:** `GET /api/bounties?kind=bounty|contribution|all` and `GET /api/meta?kind=...` returning separate stats, sources, and `kindCounts`.
+- **UI switcher & difficulty discovery:** Minimalist monochrome **Bounties | Open Source** tab switcher with live counts, prominent **Difficulty (AI rating)** filter on Open Source mode, `Beginner-friendly` / `Open source` card labels, `Active` / `Flagged` status badges, and tailored `CONTRIBUTING.md` guidance on detail pages.
+- **Tests:** 4 new unit tests for `assessContribution()` and 1 new API test for `?kind=contribution` (**39 total server tests**).
+
+### Fixed
+- **Tailwind v4 theme surface tokens:** Registered `--color-canvas`, `--color-header`, `--color-card`, `--color-elevated`, `--color-input`, and `--color-code` inside `@theme` so `dark:bg-elevated`, `hover:bg-elevated`, and `/opacity` variants compile natively. Added `color-scheme: light | dark` and applied `--bg-canvas` to both `html` and `body`.
 
 ## [1.0.0] - 2026-12-30
 

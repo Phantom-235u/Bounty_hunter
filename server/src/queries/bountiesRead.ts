@@ -1,6 +1,7 @@
 import type pg from "pg";
 import type { BountyStatus, LinkedPr } from "../services/verify.ts";
 import { getAnalysisByBountyId, type StoredAnalysis } from "./analyses.ts";
+import type { ItemKind } from "./bounties.ts";
 
 export type BountySort =
     | "updated_desc"
@@ -10,6 +11,7 @@ export type BountySort =
     | "created_desc";
 
 export interface BountyListFilters {
+    kind: ItemKind | "all";
     status: BountyStatus | "all";
     stacks: string[];
     source?: string;
@@ -25,6 +27,7 @@ export interface BountyListFilters {
 export interface BountySummary {
     id: string;
     source: string;
+    kind: ItemKind;
     repo: string;
     issueNumber: number;
     url: string;
@@ -78,11 +81,13 @@ export interface BountyStats {
     unconfirmed: number;
     suspicious: number;
     sources: Array<{ name: string; count: number }>;
+    kindCounts: Record<ItemKind, number>;
 }
 
 interface BountyRow {
     id: string;
     source: string;
+    kind?: ItemKind;
     repo: string;
     issue_number: number;
     url: string;
@@ -130,6 +135,7 @@ function mapRowToSummary(row: BountyRow): BountySummary {
     return {
         id: row.id,
         source: row.source,
+        kind: row.kind === "contribution" ? "contribution" : "bounty",
         repo: row.repo,
         issueNumber: row.issue_number,
         url: row.url,
@@ -164,6 +170,11 @@ export async function listBounties(
 ): Promise<PaginatedBounties> {
     const conditions: string[] = ["b.state = 'open'", "b.has_merged_fix = FALSE"];
     const params: unknown[] = [];
+
+    if (filters.kind !== "all") {
+        params.push(filters.kind);
+        conditions.push(`b.kind = $${params.length}`);
+    }
 
     if (filters.status !== "all") {
         params.push(filters.status);
@@ -224,7 +235,7 @@ export async function listBounties(
     const dataResult = await pool.query<BountyRow>(
         `
     SELECT
-      b.id, b.source, b.repo, b.issue_number, b.url, b.title, b.language, b.labels,
+      b.id, b.source, b.kind, b.repo, b.issue_number, b.url, b.title, b.language, b.labels,
       b.stack_tags, b.stack_details, b.amount, b.currency, b.status, b.status_reasons,
       b.assignees, b.linked_prs, b.has_open_pr, b.has_merged_fix, b.comment_count,
       b.repo_stars, a.complexity, b.state, b.issue_created_at, b.issue_updated_at,
@@ -254,7 +265,7 @@ export async function getBountyById(
     const result = await pool.query<BountyRow>(
         `
     SELECT
-      b.id, b.source, b.repo, b.issue_number, b.url, b.title, b.body, b.language,
+      b.id, b.source, b.kind, b.repo, b.issue_number, b.url, b.title, b.body, b.language,
       b.labels, b.stack_tags, b.stack_details, b.amount, b.currency, b.status,
       b.status_reasons, b.assignees, b.linked_prs, b.has_open_pr, b.has_merged_fix,
       b.comment_count, b.repo_stars, a.complexity, b.repo_created_at, b.state,
@@ -303,7 +314,25 @@ export async function getLastSuccessfulSync(
     };
 }
 
-export async function getBountyStats(pool: pg.Pool): Promise<BountyStats> {
+export async function getBountyStats(
+    pool: pg.Pool,
+    kind: ItemKind | "all" = "bounty"
+): Promise<BountyStats> {
+    const kindParams: unknown[] = kind === "all" ? [] : [kind];
+    const kindFilter = kind === "all" ? "" : " AND kind = $1";
+
+    const kindResult = await pool.query<{
+        kind: ItemKind;
+        count: string;
+    }>(
+        `
+    SELECT kind, COUNT(*)::text AS count
+    FROM bounties
+    WHERE state = 'open' AND has_merged_fix = FALSE
+    GROUP BY kind
+    `
+    );
+
     const statusResult = await pool.query<{
         status: BountyStatus;
         count: string;
@@ -311,9 +340,10 @@ export async function getBountyStats(pool: pg.Pool): Promise<BountyStats> {
         `
     SELECT status, COUNT(*)::text AS count
     FROM bounties
-    WHERE state = 'open' AND has_merged_fix = FALSE
+    WHERE state = 'open' AND has_merged_fix = FALSE${kindFilter}
     GROUP BY status
-    `
+    `,
+        kindParams
     );
 
     const sourceResult = await pool.query<{
@@ -323,11 +353,22 @@ export async function getBountyStats(pool: pg.Pool): Promise<BountyStats> {
         `
     SELECT source, COUNT(*)::text AS count
     FROM bounties
-    WHERE state = 'open' AND has_merged_fix = FALSE
+    WHERE state = 'open' AND has_merged_fix = FALSE${kindFilter}
     GROUP BY source
     ORDER BY COUNT(*) DESC, source ASC
-    `
+    `,
+        kindParams
     );
+
+    const kindCounts: Record<ItemKind, number> = {
+        bounty: 0,
+        contribution: 0,
+    };
+    for (const row of kindResult.rows) {
+        if (row.kind === "bounty" || row.kind === "contribution") {
+            kindCounts[row.kind] = Number(row.count);
+        }
+    }
 
     const counts: Record<BountyStatus, number> = {
         verified: 0,
@@ -348,5 +389,6 @@ export async function getBountyStats(pool: pg.Pool): Promise<BountyStats> {
             name: row.source,
             count: Number(row.count),
         })),
+        kindCounts,
     };
 }

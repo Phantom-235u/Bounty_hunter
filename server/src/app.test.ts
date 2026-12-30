@@ -14,6 +14,7 @@ function makeFakePool(
 const SAMPLE_ROW = {
     id: "1",
     source: "github-label",
+    kind: "bounty",
     repo: "example/project",
     issue_number: 42,
     url: "https://github.com/example/project/issues/42",
@@ -76,8 +77,16 @@ describe("Bounty Finder API", () => {
         });
     });
 
-    it("GET /api/meta returns config-driven stacks, sources, and open stats", async () => {
+    it("GET /api/meta returns config-driven stacks, sources, kindCounts, and open stats", async () => {
         const pool = makeFakePool(async (sql) => {
+            if (sql.includes("GROUP BY kind")) {
+                return {
+                    rows: [
+                        { kind: "bounty", count: "51" },
+                        { kind: "contribution", count: "18" },
+                    ],
+                };
+            }
             if (sql.includes("GROUP BY status")) {
                 return {
                     rows: [
@@ -101,6 +110,7 @@ describe("Bounty Finder API", () => {
         expect(res.body.stacks).toContain("MERN");
         expect(res.body.stacks).toContain("Rust");
         expect(res.body.stacks).toContain("Other");
+        expect(res.body.kindCounts).toEqual({ bounty: 51, contribution: 18 });
         expect(res.body.sources).toEqual([
             { name: "github-label", count: 30 },
             { name: "superteam-earn", count: 5 },
@@ -135,7 +145,24 @@ describe("Bounty Finder API", () => {
         const countSql = String(calls[0]?.[0]);
         expect(countSql).toContain("state = 'open'");
         expect(countSql).toContain("has_merged_fix = FALSE");
-        expect(calls[0]?.[1]).toEqual(["verified"]);
+        expect(countSql).toContain("b.kind = $1");
+        expect(calls[0]?.[1]).toEqual(["bounty", "verified"]);
+    });
+
+    it("GET /api/bounties supports kind=contribution filtering", async () => {
+        const pool = makeFakePool(async (sql) => {
+            if (sql.includes("COUNT(*)")) return { rows: [{ count: "0" }] };
+            return { rows: [] };
+        });
+
+        const res = await request(createApp(pool)).get(
+            "/api/bounties?kind=contribution&status=all"
+        );
+
+        expect(res.status).toBe(200);
+        const calls = vi.mocked(pool.query).mock.calls;
+        expect(String(calls[0]?.[0])).toContain("b.kind = $1");
+        expect(calls[0]?.[1]).toEqual(["contribution"]);
     });
 
     it("GET /api/bounties parses filters, sort, and pagination safely", async () => {
@@ -160,6 +187,7 @@ describe("Bounty Finder API", () => {
         const dataSql = String(calls[1]?.[0]);
         expect(dataSql).toContain("ORDER BY b.amount DESC NULLS LAST");
         expect(calls[1]?.[1]).toEqual([
+            "bounty",
             ["MERN", "Python"],
             50,
             500,
@@ -197,7 +225,7 @@ describe("Bounty Finder API", () => {
         expect(res.body.items).toEqual([]);
         const calls = vi.mocked(pool.query).mock.calls;
         expect(String(calls[0]?.[0])).toContain("LEFT JOIN analyses a");
-        expect(calls[0]?.[1]).toEqual(["verified", "Easy"]);
+        expect(calls[0]?.[1]).toEqual(["bounty", "verified", "Easy"]);
     });
 
     it("GET /api/bounties/:id validates id, handles 404, and returns detail with analysis: null", async () => {

@@ -5,10 +5,19 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Register semantic surface colors so Tailwind generates bg-*, dark:bg-*, hover:bg-*, and /opacity variants */
+  --color-canvas: var(--bg-canvas);
+  --color-header: var(--bg-header);
+  --color-card: var(--bg-card);
+  --color-elevated: var(--bg-elevated);
+  --color-input: var(--bg-input);
+  --color-code: var(--bg-code);
 }
 
 /* Theme tokens: Day (richer grey) & Night (soft charcoal) */
 :root {
+  color-scheme: light;
   --bg-canvas: #e5e5e5;
   --bg-header: rgba(242, 242, 242, 0.92);
   --bg-card: #f5f5f5;
@@ -27,6 +36,7 @@
 }
 
 :root.dark {
+  color-scheme: dark;
   --bg-canvas: #171717;
   --bg-header: rgba(28, 28, 28, 0.92);
   --bg-card: #1f1f1f;
@@ -48,29 +58,9 @@
   --color-neutral-950: #141414;
 }
 
-@layer utilities {
-  .bg-canvas {
-    background-color: var(--bg-canvas);
-  }
-  .bg-header {
-    background-color: var(--bg-header);
-  }
-  .bg-card {
-    background-color: var(--bg-card);
-  }
-  .bg-elevated {
-    background-color: var(--bg-elevated);
-  }
-  .bg-input {
-    background-color: var(--bg-input);
-  }
-  .bg-code {
-    background-color: var(--bg-code);
-  }
-}
-
 @layer base {
-  html {
+  html,
+  body {
     font-family: var(--font-sans);
     background-color: var(--bg-canvas);
     -webkit-font-smoothing: antialiased;

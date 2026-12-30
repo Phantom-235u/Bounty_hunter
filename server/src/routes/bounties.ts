@@ -25,6 +25,7 @@ export interface AnalysisDeps {
 
 const listQuerySchema = z
     .object({
+        kind: z.enum(["bounty", "contribution", "all"]).default("bounty"),
         status: z
             .enum(["verified", "unconfirmed", "suspicious", "all"])
             .default("verified"),
@@ -96,6 +97,7 @@ export function createBountiesRouter(
         const q = parsed.data;
 
         const result = await listBounties(pool, {
+            kind: q.kind,
             status: q.status,
             stacks: parseStacks(q.stack),
             source: q.source || undefined,

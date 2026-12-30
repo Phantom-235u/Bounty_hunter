@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const itemKindSchema = z.enum(["bounty", "contribution"]);
+
 export const bountyStatusSchema = z.enum([
     "verified",
     "unconfirmed",
@@ -38,6 +40,7 @@ export const linkedPrSchema = z.object({
 export const bountySummarySchema = z.object({
     id: z.string(),
     source: z.string(),
+    kind: itemKindSchema.default("bounty"),
     repo: z.string(),
     issueNumber: z.number(),
     url: z.string(),
@@ -94,6 +97,12 @@ export const metaSchema = z.object({
             count: z.number(),
         })
     ),
+    kindCounts: z
+        .object({
+            bounty: z.number(),
+            contribution: z.number(),
+        })
+        .default({ bounty: 0, contribution: 0 }),
     stats: z.object({
         totalOpen: z.number(),
         verified: z.number(),
@@ -102,6 +111,7 @@ export const metaSchema = z.object({
     }),
 });
 
+export type ItemKind = z.infer<typeof itemKindSchema>;
 export type BountyStatus = z.infer<typeof bountyStatusSchema>;
 export type Complexity = z.infer<typeof complexitySchema>;
 export type Analysis = z.infer<typeof analysisSchema>;
@@ -120,6 +130,7 @@ export type BountySort =
     | "created_desc";
 
 export interface BountyQueryParams {
+    kind: ItemKind | "all";
     status: BountyStatus | "all";
     stacks: string[];
     source?: string;
@@ -158,8 +169,12 @@ export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
     return fetchJson("/api/health", healthSchema, { signal });
 }
 
-export function fetchMeta(signal?: AbortSignal): Promise<MetaResponse> {
-    return fetchJson("/api/meta", metaSchema, { signal });
+export function fetchMeta(
+    kind: ItemKind | "all" = "bounty",
+    signal?: AbortSignal
+): Promise<MetaResponse> {
+    const qs = new URLSearchParams({ kind });
+    return fetchJson(`/api/meta?${qs.toString()}`, metaSchema, { signal });
 }
 
 export function fetchBounties(
@@ -167,6 +182,7 @@ export function fetchBounties(
     signal?: AbortSignal
 ): Promise<PaginatedBounties> {
     const qs = new URLSearchParams();
+    qs.set("kind", params.kind);
     qs.set("status", params.status);
     qs.set("sort", params.sort);
     qs.set("page", String(params.page));

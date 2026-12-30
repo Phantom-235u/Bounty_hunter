@@ -1,4 +1,4 @@
-import type { BountyStatus } from "../lib/api";
+import type { BountyStatus, ItemKind } from "../lib/api";
 
 const STYLES: Record<BountyStatus, string> = {
   verified:
@@ -16,19 +16,36 @@ const DOT_STYLES: Record<BountyStatus, string> = {
   suspicious: "bg-neutral-400 dark:bg-neutral-600",
 };
 
-const LABELS: Record<BountyStatus, string> = {
+const BOUNTY_LABELS: Record<BountyStatus, string> = {
   verified: "Verified",
   unconfirmed: "Unconfirmed",
   suspicious: "Suspicious",
 };
 
-export function StatusBadge({ status }: { status: BountyStatus }) {
+const CONTRIBUTION_LABELS: Record<BountyStatus, string> = {
+  verified: "Active",
+  unconfirmed: "Needs review",
+  suspicious: "Flagged",
+};
+
+export function StatusBadge({
+  status,
+  kind = "bounty",
+}: {
+  status: BountyStatus;
+  kind?: ItemKind;
+}) {
+  const label =
+    kind === "contribution"
+      ? CONTRIBUTION_LABELS[status]
+      : BOUNTY_LABELS[status];
+
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium ${STYLES[status]}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${DOT_STYLES[status]}`} />
-      {LABELS[status]}
+      {label}
     </span>
   );
 }

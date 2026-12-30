@@ -1,8 +1,11 @@
 import type pg from "pg";
 import type { BountyStatus, LinkedPr } from "../services/verify.ts";
 
+export type ItemKind = "bounty" | "contribution";
+
 export interface BountyRecord {
     source: string;
+    kind: ItemKind;
     repo: string;
     issueNumber: number;
     url: string;
@@ -41,21 +44,22 @@ export async function upsertBounty(
     await pool.query(
         `
     INSERT INTO bounties (
-      source, repo, issue_number, url, title, body, language, labels,
+      source, kind, repo, issue_number, url, title, body, language, labels,
       stack_tags, stack_details, amount, currency, status, status_reasons,
       assignees, linked_prs, has_open_pr, has_merged_fix, comment_count,
       repo_stars, repo_created_at, state, issue_created_at, issue_updated_at,
       last_checked_at
     )
     VALUES (
-      $1, $2, $3, $4, $5, $6, $7, $8,
-      $9, $10::jsonb, $11, $12, $13, $14,
-      $15, $16::jsonb, $17, $18, $19,
-      $20, $21, $22, $23, $24,
+      $1, $2, $3, $4, $5, $6, $7, $8, $9,
+      $10, $11::jsonb, $12, $13, $14, $15,
+      $16, $17::jsonb, $18, $19, $20,
+      $21, $22, $23, $24, $25,
       NOW()
     )
     ON CONFLICT (repo, issue_number) DO UPDATE SET
       source = EXCLUDED.source,
+      kind = EXCLUDED.kind,
       url = EXCLUDED.url,
       title = EXCLUDED.title,
       body = EXCLUDED.body,
@@ -81,6 +85,7 @@ export async function upsertBounty(
     `,
         [
             record.source,
+            record.kind,
             record.repo,
             record.issueNumber,
             record.url,

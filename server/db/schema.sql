@@ -1,6 +1,8 @@
 CREATE TABLE IF NOT EXISTS bounties(
     id                BIGSERIAL PRIMARY KEY,
     source            TEXT NOT NULL,
+    kind              TEXT NOT NULL DEFAULT 'bounty'
+                         CHECK (kind IN ('bounty', 'contribution')),
     repo              TEXT NOT NULL,
     issue_number      INTEGER NOT NULL,
     url               TEXT NOT NULL,
@@ -32,6 +34,13 @@ CREATE TABLE IF NOT EXISTS bounties(
 
 CREATE INDEX IF NOT EXISTS idx_bounties_status_state
 ON bounties (status, state);
+
+ALTER TABLE bounties
+  ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'bounty'
+    CHECK (kind IN ('bounty', 'contribution'));
+
+CREATE INDEX IF NOT EXISTS idx_bounties_kind_status_state
+  ON bounties (kind, status, state);
 
 CREATE INDEX IF NOT EXISTS idx_bounties_issue_updated_at
   ON bounties (issue_updated_at DESC);

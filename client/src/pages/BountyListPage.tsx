@@ -9,8 +9,14 @@ import {
   type BountySort,
   type BountyStatus,
   type Complexity,
+  type ItemKind,
 } from "../lib/api";
-import { formatAge, formatPrize, formatSourceLabel } from "../lib/format";
+import {
+  formatAge,
+  formatPrize,
+  formatSourceLabel,
+  hasBeginnerLabel,
+} from "../lib/format";
 
 const FALLBACK_STACKS = ["MERN", "Python", "C++", "Rust", "Go", "Java", "Other"];
 const STACK_STORAGE_KEY = "bounty-finder:selected-stacks";
@@ -37,6 +43,7 @@ function saveStacks(stacks: string[]): void {
 }
 
 export function BountyListPage() {
+  const [kind, setKind] = useState<ItemKind>("bounty");
   const [status, setStatus] = useState<BountyStatus | "all">("verified");
   const [selectedStacks, setSelectedStacks] = useState<string[]>(loadSavedStacks);
   const [source, setSource] = useState<string>("all");
@@ -61,18 +68,19 @@ export function BountyListPage() {
   }, [searchInput]);
 
   const metaQuery = useQuery({
-    queryKey: ["meta"],
-    queryFn: ({ signal }) => fetchMeta(signal),
+    queryKey: ["meta", kind],
+    queryFn: ({ signal }) => fetchMeta(kind, signal),
     staleTime: 60_000,
   });
 
   const queryParams = {
+    kind,
     status,
     stacks: selectedStacks,
     source,
     complexity,
-    minPrize,
-    maxPrize,
+    minPrize: kind === "bounty" ? minPrize : "",
+    maxPrize: kind === "bounty" ? maxPrize : "",
     search: debouncedSearch,
     sort,
     page,
@@ -91,6 +99,21 @@ export function BountyListPage() {
     );
   }
 
+  function switchKind(nextKind: ItemKind): void {
+    if (nextKind === kind) return;
+    setKind(nextKind);
+    setStatus("verified");
+    setSource("all");
+    if (nextKind === "contribution") {
+      setMinPrize("");
+      setMaxPrize("");
+      if (sort === "prize_desc" || sort === "prize_asc") {
+        setSort("updated_desc");
+      }
+    }
+    setPage(1);
+  }
+
   function resetFilters(): void {
     setStatus("verified");
     setSelectedStacks([]);
@@ -104,32 +127,88 @@ export function BountyListPage() {
     setPage(1);
   }
 
+  const isOss = kind === "contribution";
   const stackOptions = metaQuery.data?.stacks ?? FALLBACK_STACKS;
   const sourceOptions = metaQuery.data?.sources ?? [];
   const stats = metaQuery.data?.stats;
+  const kindCounts = metaQuery.data?.kindCounts;
   const data = bountiesQuery.data;
 
   const statCards: Array<{
     key: BountyStatus | "all";
     label: string;
     value: number | string;
-  }> = [
-    { key: "all", label: "Open", value: stats?.totalOpen ?? "—" },
-    { key: "verified", label: "Verified", value: stats?.verified ?? "—" },
-    { key: "unconfirmed", label: "Unconfirmed", value: stats?.unconfirmed ?? "—" },
-    { key: "suspicious", label: "Flagged", value: stats?.suspicious ?? "—" },
-  ];
+  }> = isOss
+    ? [
+        { key: "all", label: "Open", value: stats?.totalOpen ?? "—" },
+        { key: "verified", label: "Active", value: stats?.verified ?? "—" },
+        { key: "suspicious", label: "Flagged", value: stats?.suspicious ?? "—" },
+      ]
+    : [
+        { key: "all", label: "Open", value: stats?.totalOpen ?? "—" },
+        { key: "verified", label: "Verified", value: stats?.verified ?? "—" },
+        { key: "unconfirmed", label: "Unconfirmed", value: stats?.unconfirmed ?? "—" },
+        { key: "suspicious", label: "Flagged", value: stats?.suspicious ?? "—" },
+      ];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-neutral-950 dark:text-neutral-100">
-            Open-source bounties
-          </h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-semibold tracking-tight text-neutral-950 dark:text-neutral-100">
+              {isOss ? "Open-source issues" : "Open-source bounties"}
+            </h1>
+            <div
+              role="tablist"
+              aria-label="Issue type"
+              className="inline-flex rounded-md border border-neutral-300 bg-card p-0.5 text-xs dark:border-neutral-700"
+            >
+              {(
+                [
+                  { id: "bounty", label: "Bounties", count: kindCounts?.bounty },
+                  {
+                    id: "contribution",
+                    label: "Open Source",
+                    count: kindCounts?.contribution,
+                  },
+                ] as const
+              ).map((tab) => {
+                const active = kind === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => switchKind(tab.id)}
+                    className={`rounded px-2.5 py-1 font-medium transition ${
+                      active
+                        ? "bg-neutral-950 text-white dark:bg-neutral-200 dark:text-neutral-900"
+                        : "text-neutral-600 hover:text-neutral-950 dark:text-neutral-400 dark:hover:text-neutral-100"
+                    }`}
+                  >
+                    {tab.label}
+                    {tab.count !== undefined && (
+                      <span
+                        className={`ml-1.5 font-mono text-[10px] ${
+                          active
+                            ? "text-neutral-300 dark:text-neutral-600"
+                            : "text-neutral-400 dark:text-neutral-500"
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            Verified across GitHub &amp; Superteam Earn · Filtered by stack,
-            competition, and AI complexity.
+            {isOss
+              ? "Low-competition contribution issues from active GitHub repos · Filtered by stack and AI difficulty."
+              : "Verified across GitHub & Superteam Earn · Filtered by stack, competition, and AI complexity."}
           </p>
         </div>
         {sourceOptions.length > 0 && (
@@ -149,7 +228,11 @@ export function BountyListPage() {
         )}
       </div>
 
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <section
+        className={`grid grid-cols-2 gap-3 ${
+          isOss ? "md:grid-cols-3" : "md:grid-cols-4"
+        }`}
+      >
         {statCards.map((card) => {
           const isActive = status === card.key;
           return (
@@ -215,10 +298,20 @@ export function BountyListPage() {
               }}
               className="w-full rounded-md border border-neutral-300 bg-input px-3 py-2 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:focus:border-neutral-400"
             >
-              <option value="verified">Verified</option>
-              <option value="unconfirmed">Unconfirmed</option>
-              <option value="suspicious">Suspicious</option>
-              <option value="all">All statuses</option>
+              {isOss ? (
+                <>
+                  <option value="verified">Active</option>
+                  <option value="suspicious">Flagged</option>
+                  <option value="all">All statuses</option>
+                </>
+              ) : (
+                <>
+                  <option value="verified">Verified</option>
+                  <option value="unconfirmed">Unconfirmed</option>
+                  <option value="suspicious">Suspicious</option>
+                  <option value="all">All statuses</option>
+                </>
+              )}
             </select>
           </div>
 
@@ -239,54 +332,81 @@ export function BountyListPage() {
               className="w-full rounded-md border border-neutral-300 bg-input px-3 py-2 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:focus:border-neutral-400"
             >
               <option value="updated_desc">Recently updated</option>
-              <option value="prize_desc">Highest prize</option>
-              <option value="prize_asc">Lowest prize</option>
+              {!isOss && <option value="prize_desc">Highest prize</option>}
+              {!isOss && <option value="prize_asc">Lowest prize</option>}
               <option value="created_desc">Newest created</option>
               <option value="updated_asc">Oldest updated</option>
             </select>
           </div>
 
-          <div className="md:col-span-2">
-            <label
-              htmlFor="minPrize"
-              className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
-            >
-              Min prize
-            </label>
-            <input
-              id="minPrize"
-              type="number"
-              min="0"
-              value={minPrize}
-              onChange={(e) => {
-                setMinPrize(e.target.value);
-                setPage(1);
-              }}
-              placeholder="0"
-              className="w-full rounded-md border border-neutral-300 bg-input px-3 py-2 text-sm text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:placeholder:text-neutral-500 dark:focus:border-neutral-400"
-            />
-          </div>
+          {isOss ? (
+            <div className="md:col-span-4">
+              <label
+                htmlFor="difficulty"
+                className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
+              >
+                Difficulty (AI rating)
+              </label>
+              <select
+                id="difficulty"
+                value={complexity}
+                onChange={(e) => {
+                  setComplexity(e.target.value as Complexity | "all");
+                  setPage(1);
+                }}
+                className="w-full rounded-md border border-neutral-300 bg-input px-3 py-2 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:focus:border-neutral-400"
+              >
+                <option value="all">Any difficulty</option>
+                <option value="Easy">Easy</option>
+                <option value="Medium">Medium</option>
+                <option value="Hard">Hard</option>
+              </select>
+            </div>
+          ) : (
+            <>
+              <div className="md:col-span-2">
+                <label
+                  htmlFor="minPrize"
+                  className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
+                >
+                  Min prize
+                </label>
+                <input
+                  id="minPrize"
+                  type="number"
+                  min="0"
+                  value={minPrize}
+                  onChange={(e) => {
+                    setMinPrize(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="0"
+                  className="w-full rounded-md border border-neutral-300 bg-input px-3 py-2 text-sm text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:placeholder:text-neutral-500 dark:focus:border-neutral-400"
+                />
+              </div>
 
-          <div className="md:col-span-2">
-            <label
-              htmlFor="maxPrize"
-              className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
-            >
-              Max prize
-            </label>
-            <input
-              id="maxPrize"
-              type="number"
-              min="0"
-              value={maxPrize}
-              onChange={(e) => {
-                setMaxPrize(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Any"
-              className="w-full rounded-md border border-neutral-300 bg-input px-3 py-2 text-sm text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:placeholder:text-neutral-500 dark:focus:border-neutral-400"
-            />
-          </div>
+              <div className="md:col-span-2">
+                <label
+                  htmlFor="maxPrize"
+                  className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
+                >
+                  Max prize
+                </label>
+                <input
+                  id="maxPrize"
+                  type="number"
+                  min="0"
+                  value={maxPrize}
+                  onChange={(e) => {
+                    setMaxPrize(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Any"
+                  className="w-full rounded-md border border-neutral-300 bg-input px-3 py-2 text-sm text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:placeholder:text-neutral-500 dark:focus:border-neutral-400"
+                />
+              </div>
+            </>
+          )}
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
@@ -333,20 +453,22 @@ export function BountyListPage() {
               </select>
             )}
 
-            <select
-              aria-label="Filter by complexity"
-              value={complexity}
-              onChange={(e) => {
-                setComplexity(e.target.value as Complexity | "all");
-                setPage(1);
-              }}
-              className="rounded-md border border-neutral-300 bg-input px-2.5 py-1 text-xs text-neutral-800 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:focus:border-neutral-400"
-            >
-              <option value="all">Any complexity</option>
-              <option value="Easy">Easy</option>
-              <option value="Medium">Medium</option>
-              <option value="Hard">Hard</option>
-            </select>
+            {!isOss && (
+              <select
+                aria-label="Filter by complexity"
+                value={complexity}
+                onChange={(e) => {
+                  setComplexity(e.target.value as Complexity | "all");
+                  setPage(1);
+                }}
+                className="rounded-md border border-neutral-300 bg-input px-2.5 py-1 text-xs text-neutral-800 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:focus:border-neutral-400"
+              >
+                <option value="all">Any complexity</option>
+                <option value="Easy">Easy</option>
+                <option value="Medium">Medium</option>
+                <option value="Hard">Hard</option>
+              </select>
+            )}
 
             <button
               type="button"
@@ -395,10 +517,12 @@ export function BountyListPage() {
       {data && data.items.length === 0 && (
         <div className="rounded-lg border border-neutral-200 bg-card p-12 text-center dark:border-neutral-800">
           <h2 className="text-base font-semibold text-neutral-950 dark:text-neutral-100">
-            No matching bounties
+            {isOss ? "No matching open-source issues" : "No matching bounties"}
           </h2>
           <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            Try widening your status, source, stack, or prize filters.
+            {isOss
+              ? "Run npm run sync inside server/ to fetch contribution issues, or widen your filters."
+              : "Try widening your status, source, stack, or prize filters."}
           </p>
           <button
             type="button"
@@ -422,7 +546,7 @@ export function BountyListPage() {
               <strong className="font-medium text-neutral-950 dark:text-neutral-100">
                 {data.total}
               </strong>{" "}
-              open bounties
+              {isOss ? "open issues" : "open bounties"}
             </span>
             <span>
               Page {data.page} of {data.totalPages}
@@ -454,14 +578,22 @@ export function BountyListPage() {
                       </h2>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="font-mono text-base font-semibold tabular-nums tracking-tight text-neutral-950 dark:text-neutral-100">
-                        {formatPrize(bounty.amount, bounty.currency)}
-                      </p>
+                      {bounty.kind === "contribution" ? (
+                        <p className="rounded-md border border-neutral-200 bg-elevated/60 px-2 py-1 text-[11px] font-medium text-neutral-700 dark:border-neutral-700 dark:bg-elevated dark:text-neutral-300">
+                          {hasBeginnerLabel(bounty.labels)
+                            ? "Beginner-friendly"
+                            : "Open source"}
+                        </p>
+                      ) : (
+                        <p className="font-mono text-base font-semibold tabular-nums tracking-tight text-neutral-950 dark:text-neutral-100">
+                          {formatPrize(bounty.amount, bounty.currency)}
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center gap-1.5">
-                    <StatusBadge status={bounty.status} />
+                    <StatusBadge status={bounty.status} kind={bounty.kind} />
 
                     {bounty.stackTags.map((tag) => {
                       const parts = bounty.stackDetails[tag];

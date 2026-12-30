@@ -26,6 +26,9 @@ Bounty Finder solves those problems with deterministic verification, repo-health
 
 ## Features
 
+- **Open-source contribution mode (`Bounties | Open Source`):**
+  - Tracks regular unpaid contribution issues (`GITHUB_OSS_LABELS`, default `good first issue,help wanted`; toggle with `ENABLE_OSS`) separately via a `kind` column (`'bounty' | 'contribution'`).
+  - Evaluates repo health without requiring a payout bot comment, highlights **Beginner-friendly** labels, and puts the **Difficulty (AI rating)** filter (`Easy` / `Medium` / `Hard`) front and center.
 - **Search what *you* want (configurable via `.env` & JSON):**
   - Configure GitHub bounty labels (`GITHUB_BOUNTY_LABELS`), excluded spam repos (`GITHUB_EXCLUDED_REPOS`), search depth (`GITHUB_MAX_PAGES`), and whether to include Superteam Earn (`ENABLE_SUPERTEAM`).
   - Add any tech stack (`MERN`, `Python`, `C++`, `Rust`, `Go`, `Java`, or your own!) in `server/src/config/stackTags.json` — the UI filter pills update automatically via `GET /api/meta` (**single source of truth**).
@@ -135,6 +138,8 @@ DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/bounty_finder
 
 # Customize what npm run sync searches for (optional)
 GITHUB_BOUNTY_LABELS=💎 Bounty,bounty
+GITHUB_OSS_LABELS=good first issue,help wanted
+ENABLE_OSS=true
 GITHUB_EXCLUDED_REPOS=ClankerNation/OpenAgents,UnsafeLabs/Bounty-Hunters
 GITHUB_MAX_PAGES=1
 ENABLE_SUPERTEAM=true
@@ -221,8 +226,8 @@ To add another supported site (e.g., Opire, Polar, Bugcrowd):
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/health` | Server status, `lastSuccessfulSyncAt`, and `itemsFetched` |
-| `GET /api/meta` | Dynamic stack options, active sources with counts, and open status stats |
-| `GET /api/bounties` | Open, unmerged bounties. Supports `status`, `source`, `stack`, `complexity`, `minPrize`, `maxPrize`, `search`, `sort`, `page`, `limit` (`1..50`) |
+| `GET /api/meta` | Dynamic stack options, active sources, `kindCounts`, and open status stats. Supports `kind` (`bounty`, `contribution`, `all`) |
+| `GET /api/bounties` | Open, unmerged items. Supports `kind`, `status`, `source`, `stack`, `complexity`, `minPrize`, `maxPrize`, `search`, `sort`, `page`, `limit` (`1..50`) |
 | `GET /api/bounties/:id` | Full detail, verification reasons, `linkedPrs`, and cached `analysis` |
 | `POST /api/bounties/:id/analyze` | Returns cached analysis if `issue_updated_at` matches; otherwise enforces AI config (`503`), rate limit (`429` + `Retry-After`), and daily caps (`429`) before calling the LLM |
 
@@ -231,7 +236,7 @@ To add another supported site (e.g., Opire, Polar, Bugcrowd):
 ## Tests & Quality Checks
 
 ```powershell
-# Server: strict typecheck + Vitest & Supertest suite (34 tests)
+# Server: strict typecheck + Vitest & Supertest suite (39 tests)
 cd server
 npm run typecheck
 npm test

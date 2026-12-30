@@ -6,9 +6,11 @@ import {
     saveCachedEtag,
     startSyncRun,
     upsertBounty,
+    type ItemKind,
 } from "../queries/bounties.ts";
 import { createPool } from "../queries/db.ts";
 import { classifyStack } from "../services/classify.ts";
+import { assessContribution } from "../services/contribution.ts";
 import { verifyBounty } from "../services/verify.ts";
 import { createGitHubSource } from "../sources/github.ts";
 import {
@@ -46,7 +48,12 @@ function parseCsvEnv(raw: string | undefined, fallback: string[]): string[] {
     ];
 }
 
-function buildGitHubLabelSources(token: string): BountySource[] {
+interface TaggedSource {
+    kind: ItemKind;
+    source: BountySource;
+}
+
+function buildGitHubLabelSources(token: string): TaggedSource[] {
     const labels = parseCsvEnv(process.env.GITHUB_BOUNTY_LABELS, [
         "💎 Bounty",
         "bounty",
@@ -65,7 +72,7 @@ function buildGitHubLabelSources(token: string): BountySource[] {
         .map((repo) => `-repo:${repo}`)
         .join(" ");
 
-    return labels.map((label, index) => {
+    const bountySources: TaggedSource[] = labels.map((label, index) => {
         const quotedLabel = /\s|[^\x20-\x7e]/.test(label) ? `"${label}"` : label;
         const prevExcludes = labels
             .slice(0, index)
@@ -87,8 +94,45 @@ function buildGitHubLabelSources(token: string): BountySource[] {
             .filter(Boolean)
             .join(" ");
 
-        return createGitHubSource({ token, name, query, perPage: 50, maxPages });
+        return {
+            kind: "bounty",
+            source: createGitHubSource({ token, name, query, perPage: 50, maxPages }),
+        };
     });
+
+    const enableOss =
+        (process.env.ENABLE_OSS?.trim().toLowerCase() ?? "true") !== "false";
+    if (!enableOss) return bountySources;
+
+    const ossLabels = parseCsvEnv(process.env.GITHUB_OSS_LABELS, [
+        "good first issue",
+        "help wanted",
+    ]);
+    const ossSources: TaggedSource[] = ossLabels.map((label, index) => {
+        const quotedLabel = /\s|[^\x20-\x7e]/.test(label) ? `"${label}"` : label;
+        const prevExcludes = ossLabels
+            .slice(0, index)
+            .map((prev) =>
+                `-label:${/\s|[^\x20-\x7e]/.test(prev) ? `"${prev}"` : prev}`
+            )
+            .join(" ");
+        const slug = label
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "");
+        const name = `github-oss-${slug || index + 1}`;
+        const query = ["is:issue", "is:open", `label:${quotedLabel}`, prevExcludes, excludeClause]
+            .filter(Boolean)
+            .join(" ");
+
+        return {
+            kind: "contribution",
+            source: createGitHubSource({ token, name, query, perPage: 50, maxPages }),
+        };
+    });
+
+    // Run bounty sources first so dual-labeled issues stay categorized as bounties.
+    return [...bountySources, ...ossSources];
 }
 
 async function main(): Promise<void> {
@@ -120,7 +164,7 @@ async function main(): Promise<void> {
 
     const enableSuperteam =
         (process.env.ENABLE_SUPERTEAM?.trim().toLowerCase() ?? "true") !== "false";
-    const sources: BountySource[] = buildGitHubLabelSources(token);
+    const sources: TaggedSource[] = buildGitHubLabelSources(token);
     const details = createGitHubDetailsClient(token);
 
     let totalFetched = 0;
@@ -137,9 +181,11 @@ async function main(): Promise<void> {
             storedOpen.map((row) => [makeIssueKey(row.repo, row.issueNumber), row])
         );
 
-        for (const source of sources) {
+        for (const { kind, source } of sources) {
             if (aborted) break;
-            console.log(`\nRunning source: ${source.name}${force ? " (force)" : ""}`);
+            console.log(
+                `\nRunning source: ${source.name} (${kind})${force ? " (force)" : ""}`
+            );
             const rawBounties = await source.fetchBounties();
             totalFetched += rawBounties.length;
 
@@ -182,21 +228,39 @@ async function main(): Promise<void> {
                         trustedBotBodies
                     );
 
-                    const verification = verifyBounty({
-                        repo: raw.repo,
-                        title: raw.title,
-                        body: raw.body,
-                        labels: raw.labels,
-                        assignees: raw.assignees,
-                        state: raw.state,
-                        comments,
-                        linkedPrs,
-                        repoStars: repoSnapshot.stars,
-                        repoCreatedAt: repoSnapshot.createdAt,
-                        repoRecentPrCount: repoPrs.length,
-                        repoRecentMergedCount: repoPrs.filter((pr) => pr.merged)
-                            .length,
-                    });
+                    const assessment =
+                        kind === "contribution"
+                            ? (() => {
+                                const res = assessContribution({
+                                    labels: raw.labels,
+                                    assignees: raw.assignees,
+                                    state: raw.state,
+                                    linkedPrs,
+                                    repoRecentPrCount: repoPrs.length,
+                                    repoRecentMergedCount: repoPrs.filter((pr) => pr.merged)
+                                        .length,
+                                });
+                                return {
+                                    ...res,
+                                    amount: null as number | null,
+                                    currency: null as string | null,
+                                };
+                            })()
+                            : verifyBounty({
+                                repo: raw.repo,
+                                title: raw.title,
+                                body: raw.body,
+                                labels: raw.labels,
+                                assignees: raw.assignees,
+                                state: raw.state,
+                                comments,
+                                linkedPrs,
+                                repoStars: repoSnapshot.stars,
+                                repoCreatedAt: repoSnapshot.createdAt,
+                                repoRecentPrCount: repoPrs.length,
+                                repoRecentMergedCount: repoPrs.filter((pr) => pr.merged)
+                                    .length,
+                            });
 
                     const languages = [...repoSnapshot.languages];
                     if (
@@ -216,6 +280,7 @@ async function main(): Promise<void> {
 
                     await upsertBounty(pool, {
                         source: raw.source,
+                        kind,
                         repo: raw.repo,
                         issueNumber: raw.issueNumber,
                         url: raw.url,
@@ -225,14 +290,14 @@ async function main(): Promise<void> {
                         labels: raw.labels,
                         stackTags: classification.tags,
                         stackDetails: classification.details,
-                        amount: verification.amount,
-                        currency: verification.currency,
-                        status: verification.status,
-                        statusReasons: verification.reasons,
+                        amount: assessment.amount,
+                        currency: assessment.currency,
+                        status: assessment.status,
+                        statusReasons: assessment.reasons,
                         assignees: raw.assignees,
                         linkedPrs,
-                        hasOpenPr: verification.hasOpenPr,
-                        hasMergedFix: verification.hasMergedFix,
+                        hasOpenPr: assessment.hasOpenPr,
+                        hasMergedFix: assessment.hasMergedFix,
                         commentCount: raw.commentCount,
                         repoStars: repoSnapshot.stars,
                         repoCreatedAt: repoSnapshot.createdAt,
@@ -242,10 +307,10 @@ async function main(): Promise<void> {
                     });
 
                     upserted += 1;
-                    counts[verification.status] += 1;
+                    counts[assessment.status] += 1;
 
                     console.log(
-                        `  [${verification.status.toUpperCase()}] ${key} | stacks=${classification.tags.join(",")} | amount=${verification.amount ?? "-"} | prs=${linkedPrs.length} | crowded=${verification.isCrowded}`
+                        `  [${kind.toUpperCase()}:${assessment.status.toUpperCase()}] ${key} | stacks=${classification.tags.join(",")} | amount=${assessment.amount ?? "-"} | prs=${linkedPrs.length} | crowded=${assessment.isCrowded}`
                     );
                 } catch (error) {
                     errorCount += 1;

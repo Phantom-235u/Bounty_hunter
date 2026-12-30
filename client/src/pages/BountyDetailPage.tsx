@@ -11,6 +11,7 @@ import {
   formatDateTime,
   formatPrize,
   formatSourceLabel,
+  hasBeginnerLabel,
   isSafeHttpUrl,
 } from "../lib/format";
 
@@ -119,7 +120,7 @@ export function BountyDetailPage() {
             </h1>
 
             <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
-              <StatusBadge status={bounty.status} />
+              <StatusBadge status={bounty.status} kind={bounty.kind} />
               {bounty.stackTags.map((tag) => {
                 const parts = bounty.stackDetails[tag];
                 const label =
@@ -152,18 +153,28 @@ export function BountyDetailPage() {
           </div>
 
           <div className="shrink-0 text-right">
-            <p className="text-3xl font-semibold tabular-nums tracking-tight text-neutral-950 dark:text-neutral-100">
-              {formatPrize(bounty.amount, bounty.currency)}
-            </p>
+            {bounty.kind === "contribution" ? (
+              <p className="inline-block rounded-md border border-neutral-200 bg-elevated/60 px-2.5 py-1 text-xs font-medium text-neutral-800 dark:border-neutral-700 dark:bg-elevated dark:text-neutral-200">
+                {hasBeginnerLabel(bounty.labels)
+                  ? "Beginner-friendly"
+                  : "Open source"}
+              </p>
+            ) : (
+              <p className="text-3xl font-semibold tabular-nums tracking-tight text-neutral-950 dark:text-neutral-100">
+                {formatPrize(bounty.amount, bounty.currency)}
+              </p>
+            )}
             {isSafeHttpUrl(bounty.url) && (
-              <a
-                href={bounty.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-3 inline-flex items-center rounded-md bg-neutral-950 px-4 py-2 text-xs font-medium text-white transition hover:bg-neutral-800 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-neutral-300"
-              >
-                Open ↗
-              </a>
+              <div>
+                <a
+                  href={bounty.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex items-center rounded-md bg-neutral-950 px-4 py-2 text-xs font-medium text-white transition hover:bg-neutral-800 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-neutral-300"
+                >
+                  Open ↗
+                </a>
+              </div>
             )}
           </div>
         </div>
@@ -232,7 +243,9 @@ export function BountyDetailPage() {
         </strong>{" "}
         {bounty.source === "superteam-earn"
           ? "Check the full listing requirements, deadline, eligibility rules, and local crypto tax regulations before submitting."
-          : "Check this repository's rules on AI-assisted contributions, confirm payout terms/eligibility for your country, and ask the maintainer if you can take the issue."}{" "}
+          : bounty.kind === "contribution"
+            ? "Check CONTRIBUTING.md and this repository's rules on AI-assisted contributions, and comment on the issue to confirm it's still open before starting."
+            : "Check this repository's rules on AI-assisted contributions, confirm payout terms/eligibility for your country, and ask the maintainer if you can take the issue."}{" "}
         This app only advises and never posts, submits, or claims on external
         platforms.
       </div>

@@ -136,6 +136,7 @@ export async function syncSuperteamListings(
 
         await upsertBounty(pool, {
             source: "superteam-earn",
+            kind: "bounty",
             repo: `superteam/${item.sponsor.slug}`,
             issueNumber: hashIdToIssueNumber(item.id),
             url: `https://superteam.fun/earn/listing/${item.slug}`,
