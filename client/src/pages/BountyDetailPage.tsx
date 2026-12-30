@@ -135,11 +135,14 @@ export function BountyDetailPage() {
                   </span>
                 );
               })}
-              {bounty.language && (
-                <span className="rounded-full border border-neutral-200 px-2.5 py-0.5 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
-                  {bounty.language}
-                </span>
-              )}
+              {bounty.language &&
+                !bounty.stackTags.some(
+                  (tag) => tag.toLowerCase() === bounty.language?.toLowerCase(),
+                ) && (
+                  <span className="rounded-full border border-neutral-200 px-2.5 py-0.5 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                    {bounty.language}
+                  </span>
+                )}
               {bounty.repoStars !== null && (
                 <span className="rounded-full border border-neutral-200 px-2.5 py-0.5 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
                   ★ {bounty.repoStars.toLocaleString()}

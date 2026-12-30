@@ -65,12 +65,8 @@ Bounty Finder solves those problems with deterministic verification, repo-health
 
 ## Screenshots
 
-> Add your own screenshots in `docs/` and uncomment below to showcase both themes on your portfolio.
->
-> ```md
-> ![Bounty Finder list view (dark mode)](docs/list-dark.png)
-> ![AI complexity analysis card](docs/detail-analysis.png)
-> ```
+![Bounty Finder list view (Day mode)](docs/list-day.png)
+![Bounty Finder detail view and AI complexity analysis](docs/detail-analysis.png)
 
 ---
 
@@ -250,6 +246,7 @@ npm run lint
 
 ## Honest Real-World Caveats
 
+- **Not affiliated:** Bounty Finder is an independent tool and is not affiliated with or endorsed by GitHub, Superteam Earn, Algora, Atlassian/Jira, or any listed repository.
 - **Verification ≠ guaranteed payout:** Always check manually before writing code that the issue is still active, the repo allows AI-assisted contributions, and the payout rail works in your country (fees + tax rules).
 - **Algora bounty board shutdown (2026):** Algora wound down its bounty marketplace and pivoted to recruiting; historical `algora-pbc[bot]` comments still exist on older GitHub issues with dead payout links.
 - **Regional payout friction:** Platforms that rely solely on Stripe Connect may block self-serve onboarding in regions where Stripe is invite-only (such as India). Crypto-paid bounties (e.g., USDC on Superteam Earn) carry local tax/compliance obligations.
