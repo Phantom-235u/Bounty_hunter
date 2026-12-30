@@ -13,6 +13,13 @@ const MAX_TOTAL_CONTEXT_CHARS = 24_000;
 const IGNORED_PATH_REGEX =
     /(?:^|\/)(?:node_modules|\.git|dist|build|coverage|__pycache__|\.next)\/|\.(?:png|jpg|jpeg|gif|webp|ico|lock|map|woff2?)$/i;
 
+const SENSITIVE_FILE_REGEX =
+    /(?:^|\/)(?:\.env(?:\.[^/]+)?|id_(?:rsa|ed25519|ecdsa|dsa)|\.npmrc|\.pypirc|\.netrc|credentials(?:\.[^/]+)?|secrets?(?:\.[^/]+)?)|\.(?:pem|key|p12|pfx|jks|keystore)$/i;
+
+export function isSensitivePath(filePath: string): boolean {
+    return SENSITIVE_FILE_REGEX.test(filePath);
+}
+
 export interface AnalysisContextInput {
     repo: string;
     issueNumber: number;
@@ -67,6 +74,7 @@ function pickRelevantFiles(
     const matches: string[] = [];
 
     for (const filePath of treePaths) {
+        if (isSensitivePath(filePath)) continue;
         const baseName = filePath.split("/").pop() ?? filePath;
         if (baseName.length < 4) continue;
 
@@ -154,7 +162,9 @@ export async function buildAnalysisContext(
         treePaths = treeRes.data.tree
             .filter((item) => item.type === "blob" && typeof item.path === "string")
             .map((item) => item.path as string)
-            .filter((path) => !IGNORED_PATH_REGEX.test(path));
+            .filter(
+                (path) => !IGNORED_PATH_REGEX.test(path) && !isSensitivePath(path)
+            );
     } catch (error) {
         if (!isHttpStatus(error, 404) && !isHttpStatus(error, 409)) {
             throw error;

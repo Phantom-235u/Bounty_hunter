@@ -235,7 +235,7 @@ To add another supported site (e.g., Opire, Polar, Bugcrowd):
 ## Tests & Quality Checks
 
 ```powershell
-# Server: strict typecheck + Vitest & Supertest suite (31 tests)
+# Server: strict typecheck + Vitest & Supertest suite (34 tests)
 cd server
 npm run typecheck
 npm test

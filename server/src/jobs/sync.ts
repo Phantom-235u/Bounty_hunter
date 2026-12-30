@@ -22,6 +22,18 @@ function makeIssueKey(repo: string, issueNumber: number): string {
     return `${repo}#${issueNumber}`;
 }
 
+function formatSafeError(error: unknown): string {
+    if (error && typeof error === "object") {
+        const err = error as { status?: unknown; message?: unknown };
+        const status =
+            typeof err.status === "number" ? `HTTP ${err.status}: ` : "";
+        const message =
+            typeof err.message === "string" ? err.message : String(error);
+        return `${status}${message}`;
+    }
+    return String(error);
+}
+
 function parseCsvEnv(raw: string | undefined, fallback: string[]): string[] {
     if (!raw || !raw.trim()) return fallback;
     return [
@@ -237,7 +249,10 @@ async function main(): Promise<void> {
                     );
                 } catch (error) {
                     errorCount += 1;
-                    console.error(`  [ERROR] Failed to process ${key}:`, error);
+                    console.error(
+                        `  [ERROR] Failed to process ${key}:`,
+                        formatSafeError(error)
+                    );
                 }
             }
         }
@@ -255,7 +270,10 @@ async function main(): Promise<void> {
                 );
             } catch (error) {
                 errorCount += 1;
-                console.error("  [ERROR] Failed to sync superteam-earn:", error);
+                console.error(
+                    "  [ERROR] Failed to sync superteam-earn:",
+                    formatSafeError(error)
+                );
             }
         }
 
@@ -291,7 +309,10 @@ async function main(): Promise<void> {
                     }
                 } catch (error) {
                     errorCount += 1;
-                    console.error(`  [ERROR] Failed to re-check ${key}:`, error);
+                    console.error(
+                        `  [ERROR] Failed to re-check ${key}:`,
+                        formatSafeError(error)
+                    );
                 }
             }
         }
@@ -329,6 +350,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-    console.error("Sync aborted:", error);
+    console.error("Sync aborted:", formatSafeError(error));
     process.exitCode = 1;
 });

@@ -307,6 +307,25 @@ describe("Bounty Finder API", () => {
         expect(analyzeSpy).not.toHaveBeenCalled();
     });
 
+    it("sets security headers and blocks cross-origin POST requests", async () => {
+        const pool = makeFakePool(async () => ({
+            rows: [{ finished_at: new Date("2026-12-29T12:00:00Z"), items_fetched: 1 }],
+        }));
+        const app = createApp(pool);
+
+        const health = await request(app).get("/api/health");
+        expect(health.headers["x-content-type-options"]).toBe("nosniff");
+        expect(health.headers["x-frame-options"]).toBe("DENY");
+        expect(health.headers["referrer-policy"]).toBe("no-referrer");
+        expect(health.headers["cache-control"]).toBe("no-store");
+
+        const blocked = await request(app)
+            .post("/api/bounties/1/analyze")
+            .set("Origin", "https://evil.example");
+        expect(blocked.status).toBe(403);
+        expect(pool.query).toHaveBeenCalledTimes(1); // Only the /api/health query ran
+    });
+
     it("returns clean 404 for unknown routes and 500 without leaking DB errors", async () => {
         const errorSpy = vi.spyOn(console, "error").mockImplementation(() => { });
         const pool = makeFakePool(async () => {
