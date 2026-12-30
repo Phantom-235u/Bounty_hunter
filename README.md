@@ -6,7 +6,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pg%20(no%20ORM)-4169E1?logo=postgresql&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-A **local-first, advisory-only** full-stack web app that aggregates coding bounties from GitHub and Superteam Earn, filters out spam and inactive repos, tags each listing by tech stack without AI, and generates grounded, cached AI complexity & solution estimates on demand.
+A **local-first, advisory-only** full-stack web app that aggregates coding bounties and low-competition open-source issues from public APIs (GitHub and Superteam Earn), filters out spam and inactive repos, tags each listing by tech stack without AI, and generates grounded, cached AI complexity & solution estimates on demand.
 
 > **Strictly read-only:** Bounty Finder never comments on issues, claims bounties, submits work, or opens pull requests.
 

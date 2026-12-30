@@ -1,5 +1,6 @@
 {
   "name": "bounty-finder-server",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
