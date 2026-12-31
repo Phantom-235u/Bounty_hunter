@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { ComplexityBadge } from "../components/AnalysisCard";
+import { BookmarkButton, TrackBadge } from "../components/BookmarkButton";
 import { StatusBadge } from "../components/StatusBadge";
 import {
   fetchBounties,
@@ -42,8 +43,10 @@ function saveStacks(stacks: string[]): void {
   }
 }
 
+type ViewTab = ItemKind | "saved";
+
 export function BountyListPage() {
-  const [kind, setKind] = useState<ItemKind>("bounty");
+  const [viewTab, setViewTab] = useState<ViewTab>("bounty");
   const [status, setStatus] = useState<BountyStatus | "all">("verified");
   const [selectedStacks, setSelectedStacks] = useState<string[]>(loadSavedStacks);
   const [source, setSource] = useState<string>("all");
@@ -67,20 +70,25 @@ export function BountyListPage() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  const isSavedTab = viewTab === "saved";
+  const isOss = viewTab === "contribution";
+  const metaKind: ItemKind | "all" = isSavedTab ? "all" : viewTab;
+
   const metaQuery = useQuery({
-    queryKey: ["meta", kind],
-    queryFn: ({ signal }) => fetchMeta(kind, signal),
+    queryKey: ["meta", metaKind],
+    queryFn: ({ signal }) => fetchMeta(metaKind, signal),
     staleTime: 60_000,
   });
 
   const queryParams = {
-    kind,
-    status,
+    kind: metaKind,
+    status: isSavedTab ? ("all" as const) : status,
+    saved: isSavedTab,
     stacks: selectedStacks,
-    source,
+    source: isSavedTab ? "all" : source,
     complexity,
-    minPrize: kind === "bounty" ? minPrize : "",
-    maxPrize: kind === "bounty" ? maxPrize : "",
+    minPrize: viewTab === "bounty" ? minPrize : "",
+    maxPrize: viewTab === "bounty" ? maxPrize : "",
     search: debouncedSearch,
     sort,
     page,
@@ -99,12 +107,12 @@ export function BountyListPage() {
     );
   }
 
-  function switchKind(nextKind: ItemKind): void {
-    if (nextKind === kind) return;
-    setKind(nextKind);
-    setStatus("verified");
+  function switchTab(nextTab: ViewTab): void {
+    if (nextTab === viewTab) return;
+    setViewTab(nextTab);
+    setStatus(nextTab === "saved" ? "all" : "verified");
     setSource("all");
-    if (nextKind === "contribution") {
+    if (nextTab !== "bounty") {
       setMinPrize("");
       setMaxPrize("");
       if (sort === "prize_desc" || sort === "prize_asc") {
@@ -115,7 +123,7 @@ export function BountyListPage() {
   }
 
   function resetFilters(): void {
-    setStatus("verified");
+    setStatus(isSavedTab ? "all" : "verified");
     setSelectedStacks([]);
     setSource("all");
     setComplexity("all");
@@ -127,11 +135,11 @@ export function BountyListPage() {
     setPage(1);
   }
 
-  const isOss = kind === "contribution";
   const stackOptions = metaQuery.data?.stacks ?? FALLBACK_STACKS;
   const sourceOptions = metaQuery.data?.sources ?? [];
   const stats = metaQuery.data?.stats;
   const kindCounts = metaQuery.data?.kindCounts;
+  const savedCount = metaQuery.data?.savedCount;
   const data = bountiesQuery.data;
 
   const statCards: Array<{
@@ -157,7 +165,11 @@ export function BountyListPage() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-semibold tracking-tight text-neutral-950 dark:text-neutral-100">
-              {isOss ? "Open-source issues" : "Open-source bounties"}
+              {isSavedTab
+                ? "Saved issues"
+                : isOss
+                  ? "Open-source issues"
+                  : "Open-source bounties"}
             </h1>
             <div
               role="tablist"
@@ -172,16 +184,17 @@ export function BountyListPage() {
                     label: "Open Source",
                     count: kindCounts?.contribution,
                   },
+                  { id: "saved", label: "Saved", count: savedCount },
                 ] as const
               ).map((tab) => {
-                const active = kind === tab.id;
+                const active = viewTab === tab.id;
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => switchKind(tab.id)}
+                    onClick={() => switchTab(tab.id)}
                     className={`rounded px-2.5 py-1 font-medium transition ${
                       active
                         ? "bg-neutral-950 text-white dark:bg-neutral-200 dark:text-neutral-900"
@@ -206,12 +219,14 @@ export function BountyListPage() {
             </div>
           </div>
           <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            {isOss
-              ? "Low-competition contribution issues from active GitHub repos · Filtered by stack and AI difficulty."
-              : "Verified across GitHub & Superteam Earn · Filtered by stack, competition, and AI complexity."}
+            {isSavedTab
+              ? "Your bookmarked bounties and open-source issues — kept here even if they close or sync updates."
+              : isOss
+                ? "Low-competition contribution issues from active GitHub repos · Filtered by stack and AI difficulty."
+                : "Verified across GitHub & Superteam Earn · Filtered by stack, competition, and AI complexity."}
           </p>
         </div>
-        {sourceOptions.length > 0 && (
+        {!isSavedTab && sourceOptions.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
             {sourceOptions.map((opt) => (
               <span
@@ -228,40 +243,42 @@ export function BountyListPage() {
         )}
       </div>
 
-      <section
-        className={`grid grid-cols-2 gap-3 ${
-          isOss ? "md:grid-cols-3" : "md:grid-cols-4"
-        }`}
-      >
-        {statCards.map((card) => {
-          const isActive = status === card.key;
-          return (
-            <button
-              key={card.key}
-              type="button"
-              onClick={() => {
-                setStatus(card.key);
-                setPage(1);
-              }}
-              className={`relative overflow-hidden rounded-lg border p-4 text-left transition ${
-                isActive
-                  ? "border-neutral-900 bg-elevated text-neutral-950 dark:border-neutral-500 dark:bg-elevated dark:text-neutral-100"
-                  : "border-neutral-200 bg-card text-neutral-900 hover:border-neutral-400 dark:border-neutral-800 dark:text-neutral-200 dark:hover:border-neutral-700"
-              }`}
-            >
-              {isActive && (
-                <span className="absolute inset-x-0 bottom-0 h-0.5 bg-neutral-900 dark:bg-neutral-200" />
-              )}
-              <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                {card.label}
-              </p>
-              <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight">
-                {card.value}
-              </p>
-            </button>
-          );
-        })}
-      </section>
+      {!isSavedTab && (
+        <section
+          className={`grid grid-cols-2 gap-3 ${
+            isOss ? "md:grid-cols-3" : "md:grid-cols-4"
+          }`}
+        >
+          {statCards.map((card) => {
+            const isActive = status === card.key;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => {
+                  setStatus(card.key);
+                  setPage(1);
+                }}
+                className={`relative overflow-hidden rounded-lg border p-4 text-left transition ${
+                  isActive
+                    ? "border-neutral-900 bg-elevated text-neutral-950 dark:border-neutral-500 dark:bg-elevated dark:text-neutral-100"
+                    : "border-neutral-200 bg-card text-neutral-900 hover:border-neutral-400 dark:border-neutral-800 dark:text-neutral-200 dark:hover:border-neutral-700"
+                }`}
+              >
+                {isActive && (
+                  <span className="absolute inset-x-0 bottom-0 h-0.5 bg-neutral-900 dark:bg-neutral-200" />
+                )}
+                <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                  {card.label}
+                </p>
+                <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight">
+                  {card.value}
+                </p>
+              </button>
+            );
+          })}
+        </section>
+      )}
 
       <div className="rounded-lg border border-neutral-200 bg-card p-5 dark:border-neutral-800">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
@@ -339,7 +356,7 @@ export function BountyListPage() {
             </select>
           </div>
 
-          {isOss ? (
+          {isOss || isSavedTab ? (
             <div className="md:col-span-4">
               <label
                 htmlFor="difficulty"
@@ -453,7 +470,7 @@ export function BountyListPage() {
               </select>
             )}
 
-            {!isOss && (
+            {!isOss && !isSavedTab && (
               <select
                 aria-label="Filter by complexity"
                 value={complexity}
@@ -517,12 +534,18 @@ export function BountyListPage() {
       {data && data.items.length === 0 && (
         <div className="rounded-lg border border-neutral-200 bg-card p-12 text-center dark:border-neutral-800">
           <h2 className="text-base font-semibold text-neutral-950 dark:text-neutral-100">
-            {isOss ? "No matching open-source issues" : "No matching bounties"}
+            {isSavedTab
+              ? "No saved issues yet"
+              : isOss
+                ? "No matching open-source issues"
+                : "No matching bounties"}
           </h2>
           <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            {isOss
-              ? "Run npm run sync inside server/ to fetch contribution issues, or widen your filters."
-              : "Try widening your status, source, stack, or prize filters."}
+            {isSavedTab
+              ? "Click the ☆ star on any bounty or open-source issue to keep track of it here."
+              : isOss
+                ? "Run npm run sync inside server/ to fetch contribution issues, or widen your filters."
+                : "Try widening your status, source, stack, or prize filters."}
           </p>
           <button
             type="button"
@@ -546,7 +569,11 @@ export function BountyListPage() {
               <strong className="font-medium text-neutral-950 dark:text-neutral-100">
                 {data.total}
               </strong>{" "}
-              {isOss ? "open issues" : "open bounties"}
+              {isSavedTab
+                ? "saved items"
+                : isOss
+                  ? "open issues"
+                  : "open bounties"}
             </span>
             <span>
               Page {data.page} of {data.totalPages}
@@ -577,7 +604,7 @@ export function BountyListPage() {
                         {bounty.title}
                       </h2>
                     </div>
-                    <div className="shrink-0 text-right">
+                    <div className="flex shrink-0 items-start gap-2 text-right">
                       {bounty.kind === "contribution" ? (
                         <p className="rounded-md border border-neutral-200 bg-elevated/60 px-2 py-1 text-[11px] font-medium text-neutral-700 dark:border-neutral-700 dark:bg-elevated dark:text-neutral-300">
                           {hasBeginnerLabel(bounty.labels)
@@ -589,11 +616,19 @@ export function BountyListPage() {
                           {formatPrize(bounty.amount, bounty.currency)}
                         </p>
                       )}
+                      <BookmarkButton
+                        bountyId={bounty.id}
+                        bookmark={bounty.bookmark}
+                        compact
+                      />
                     </div>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center gap-1.5">
                     <StatusBadge status={bounty.status} kind={bounty.kind} />
+                    {bounty.bookmark && (
+                      <TrackBadge status={bounty.bookmark.trackStatus} />
+                    )}
 
                     {bounty.stackTags.map((tag) => {
                       const parts = bounty.stackDetails[tag];
@@ -619,6 +654,12 @@ export function BountyListPage() {
                       </span>
                     )}
                   </div>
+
+                  {bounty.bookmark?.note && (
+                    <p className="mt-3 line-clamp-1 rounded-md border border-dashed border-neutral-300 px-2.5 py-1 text-xs text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
+                      {bounty.bookmark.note}
+                    </p>
+                  )}
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3 text-xs text-neutral-500 dark:border-neutral-900 dark:text-neutral-400">

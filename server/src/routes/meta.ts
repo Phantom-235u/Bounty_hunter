@@ -24,6 +24,7 @@ export function createMetaRouter(pool: pg.Pool): Router {
       stacks,
       sources: stats.sources,
       kindCounts: stats.kindCounts,
+      savedCount: stats.savedCount,
       stats: {
         totalOpen: stats.totalOpen,
         verified: stats.verified,

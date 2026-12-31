@@ -97,7 +97,7 @@ export function App() {
       <footer className="border-t border-neutral-200 py-6 dark:border-neutral-800/80">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-6 text-xs text-neutral-500 dark:text-neutral-500">
           <span>Bounty Finder · Advisory only, never submits or claims</span>
-          <span>MIT License · Local-first</span>
+          <span>PolyForm Noncommercial 1.0.0 · Local-first</span>
         </div>
       </footer>
     </div>

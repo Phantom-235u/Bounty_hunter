@@ -1,3 +1,18 @@
+import type { TrackStatus } from "./api";
+
+export const TRACK_STATUS_OPTIONS: Array<{ id: TrackStatus; label: string }> = [
+    { id: "saved", label: "Saved" },
+    { id: "waiting", label: "Waiting" },
+    { id: "in_progress", label: "In progress" },
+    { id: "pr_opened", label: "PR opened" },
+];
+
+export function formatTrackStatus(status: TrackStatus): string {
+    return (
+        TRACK_STATUS_OPTIONS.find((opt) => opt.id === status)?.label ?? "Saved"
+    );
+}
+
 export function formatPrize(
     amount: number | null,
     currency: string | null

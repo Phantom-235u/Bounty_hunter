@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-31
+
+### Added
+- **Bookmarks & personal issue tracker (`bookmarks` table):** Separate PostgreSQL table (`bounty_id`, `track_status`: `saved` | `waiting` | `in_progress` | `pr_opened`, `note`, timestamps) with `ON DELETE CASCADE`, isolated from sync updates.
+- **API endpoints:** `PUT /api/bounties/:id/bookmark`, `DELETE /api/bounties/:id/bookmark`, `GET /api/bounties?saved=true` (retains closed/merged items so tracked work is never lost), and `savedCount` on `GET /api/meta`.
+- **UI Star & `Saved` tab:** Monochrome `☆` / `★` button on every card and detail page, **`Saved`** tab alongside **`Bounties | Open Source`**, tracking status badge + note preview on cards, and an inline **Personal Tracker** editor on detail pages.
+- **Tests:** 2 new API test suites covering `GET /api/bounties?saved=true`, `PUT`/`DELETE` validation, `404`, and cross-origin `403` protection (**41 total server tests**).
+
+### Changed
+- **License:** Switched from MIT to **PolyForm Noncommercial License 1.0.0** (personal, educational, and non-commercial use only) going forward from `v1.2.0`. *(Earlier releases `v1.0.0`–`v1.1.0` remain under the license they were published with.)*
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

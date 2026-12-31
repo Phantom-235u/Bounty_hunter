@@ -7,6 +7,10 @@ import {
     recordAiUsage,
     upsertAnalysis,
 } from "../queries/analyses.ts";
+import {
+    deleteBookmark,
+    upsertBookmark,
+} from "../queries/bookmarks.ts";
 import { getBountyById, listBounties } from "../queries/bountiesRead.ts";
 import type { AnalyzeFn } from "../services/analyze.ts";
 import type {
@@ -29,6 +33,7 @@ const listQuerySchema = z
         status: z
             .enum(["verified", "unconfirmed", "suspicious", "all"])
             .default("verified"),
+        saved: z.enum(["true", "false"]).optional(),
         stack: z.union([z.string(), z.array(z.string())]).optional(),
         source: z.string().trim().min(1).max(60).optional(),
         complexity: z.enum(["Easy", "Medium", "Hard"]).optional(),
@@ -61,6 +66,13 @@ const listQuerySchema = z
 const idParamSchema = z
     .string()
     .regex(/^\d+$/, "Bounty id must be a positive integer");
+
+const bookmarkBodySchema = z.object({
+    trackStatus: z
+        .enum(["saved", "waiting", "in_progress", "pr_opened"])
+        .default("saved"),
+    note: z.string().trim().max(500).default(""),
+});
 
 function parseStacks(raw: string | string[] | undefined): string[] {
     if (!raw) return [];
@@ -99,6 +111,7 @@ export function createBountiesRouter(
         const result = await listBounties(pool, {
             kind: q.kind,
             status: q.status,
+            savedOnly: q.saved === "true",
             stacks: parseStacks(q.stack),
             source: q.source || undefined,
             complexity: q.complexity,
@@ -133,6 +146,63 @@ export function createBountiesRouter(
         }
 
         res.json(bounty);
+    });
+
+    router.put("/:id/bookmark", async (req, res) => {
+        const parsedId = idParamSchema.safeParse(req.params.id);
+        if (!parsedId.success) {
+            res.status(400).json({
+                error: "Invalid bounty id",
+                details: parsedId.error.issues.map((issue) => ({
+                    field: "id",
+                    message: issue.message,
+                })),
+            });
+            return;
+        }
+
+        const parsedBody = bookmarkBodySchema.safeParse(req.body ?? {});
+        if (!parsedBody.success) {
+            res.status(400).json({
+                error: "Invalid bookmark payload",
+                details: parsedBody.error.issues.map((issue) => ({
+                    field: issue.path.join("."),
+                    message: issue.message,
+                })),
+            });
+            return;
+        }
+
+        const bounty = await getBountyById(pool, parsedId.data);
+        if (!bounty) {
+            res.status(404).json({ error: "Bounty not found" });
+            return;
+        }
+
+        const bookmark = await upsertBookmark(
+            pool,
+            parsedId.data,
+            parsedBody.data.trackStatus,
+            parsedBody.data.note
+        );
+        res.json({ bookmark });
+    });
+
+    router.delete("/:id/bookmark", async (req, res) => {
+        const parsedId = idParamSchema.safeParse(req.params.id);
+        if (!parsedId.success) {
+            res.status(400).json({
+                error: "Invalid bounty id",
+                details: parsedId.error.issues.map((issue) => ({
+                    field: "id",
+                    message: issue.message,
+                })),
+            });
+            return;
+        }
+
+        const removed = await deleteBookmark(pool, parsedId.data);
+        res.json({ removed });
     });
 
     router.post("/:id/analyze", async (req, res) => {

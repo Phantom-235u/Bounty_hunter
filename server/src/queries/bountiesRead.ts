@@ -1,6 +1,7 @@
 import type pg from "pg";
 import type { BountyStatus, LinkedPr } from "../services/verify.ts";
 import { getAnalysisByBountyId, type StoredAnalysis } from "./analyses.ts";
+import type { Bookmark, TrackStatus } from "./bookmarks.ts";
 import type { ItemKind } from "./bounties.ts";
 
 export type BountySort =
@@ -13,6 +14,7 @@ export type BountySort =
 export interface BountyListFilters {
     kind: ItemKind | "all";
     status: BountyStatus | "all";
+    savedOnly?: boolean;
     stacks: string[];
     source?: string;
     minPrize?: number;
@@ -53,6 +55,7 @@ export interface BountySummary {
     issueUpdatedAt: string;
     lastCheckedAt: string;
     complexity: "Easy" | "Medium" | "Hard" | null;
+    bookmark: Bookmark | null;
 }
 
 export interface BountyDetail extends BountySummary {
@@ -82,6 +85,7 @@ export interface BountyStats {
     suspicious: number;
     sources: Array<{ name: string; count: number }>;
     kindCounts: Record<ItemKind, number>;
+    savedCount: number;
 }
 
 interface BountyRow {
@@ -113,6 +117,10 @@ interface BountyRow {
     issue_updated_at: Date;
     last_checked_at: Date;
     complexity?: "Easy" | "Medium" | "Hard" | null;
+    bm_track_status?: TrackStatus | null;
+    bm_note?: string | null;
+    bm_created_at?: Date | null;
+    bm_updated_at?: Date | null;
 }
 
 const SORT_COLUMNS: Record<BountySort, string> = {
@@ -157,6 +165,15 @@ function mapRowToSummary(row: BountyRow): BountySummary {
         commentCount: row.comment_count,
         repoStars: row.repo_stars,
         complexity: row.complexity ?? null,
+        bookmark:
+            row.bm_track_status && row.bm_created_at && row.bm_updated_at
+                ? {
+                    trackStatus: row.bm_track_status,
+                    note: row.bm_note ?? "",
+                    createdAt: row.bm_created_at.toISOString(),
+                    updatedAt: row.bm_updated_at.toISOString(),
+                }
+                : null,
         state: row.state,
         issueCreatedAt: row.issue_created_at.toISOString(),
         issueUpdatedAt: row.issue_updated_at.toISOString(),
@@ -168,8 +185,15 @@ export async function listBounties(
     pool: pg.Pool,
     filters: BountyListFilters
 ): Promise<PaginatedBounties> {
-    const conditions: string[] = ["b.state = 'open'", "b.has_merged_fix = FALSE"];
+    const conditions: string[] = [];
     const params: unknown[] = [];
+
+    if (filters.savedOnly) {
+        // Keep closed/merged issues visible inside Saved so users never lose tracked items
+        conditions.push("bm.bounty_id IS NOT NULL");
+    } else {
+        conditions.push("b.state = 'open'", "b.has_merged_fix = FALSE");
+    }
 
     if (filters.kind !== "all") {
         params.push(filters.kind);
@@ -221,6 +245,7 @@ export async function listBounties(
     SELECT COUNT(*) AS count
     FROM bounties b
     LEFT JOIN analyses a ON a.bounty_id = b.id
+    LEFT JOIN bookmarks bm ON bm.bounty_id = b.id
     ${whereClause}
     `,
         params
@@ -238,10 +263,13 @@ export async function listBounties(
       b.id, b.source, b.kind, b.repo, b.issue_number, b.url, b.title, b.language, b.labels,
       b.stack_tags, b.stack_details, b.amount, b.currency, b.status, b.status_reasons,
       b.assignees, b.linked_prs, b.has_open_pr, b.has_merged_fix, b.comment_count,
-      b.repo_stars, a.complexity, b.state, b.issue_created_at, b.issue_updated_at,
-      b.last_checked_at
+      b.repo_stars, a.complexity,
+      bm.track_status AS bm_track_status, bm.note AS bm_note,
+      bm.created_at AS bm_created_at, bm.updated_at AS bm_updated_at,
+      b.state, b.issue_created_at, b.issue_updated_at, b.last_checked_at
     FROM bounties b
     LEFT JOIN analyses a ON a.bounty_id = b.id
+    LEFT JOIN bookmarks bm ON bm.bounty_id = b.id
     ${whereClause}
     ORDER BY ${orderBy}
     LIMIT $${limitIdx} OFFSET $${offsetIdx}
@@ -268,10 +296,13 @@ export async function getBountyById(
       b.id, b.source, b.kind, b.repo, b.issue_number, b.url, b.title, b.body, b.language,
       b.labels, b.stack_tags, b.stack_details, b.amount, b.currency, b.status,
       b.status_reasons, b.assignees, b.linked_prs, b.has_open_pr, b.has_merged_fix,
-      b.comment_count, b.repo_stars, a.complexity, b.repo_created_at, b.state,
-      b.issue_created_at, b.issue_updated_at, b.last_checked_at
+      b.comment_count, b.repo_stars, a.complexity,
+      bm.track_status AS bm_track_status, bm.note AS bm_note,
+      bm.created_at AS bm_created_at, bm.updated_at AS bm_updated_at,
+      b.repo_created_at, b.state, b.issue_created_at, b.issue_updated_at, b.last_checked_at
     FROM bounties b
     LEFT JOIN analyses a ON a.bounty_id = b.id
+    LEFT JOIN bookmarks bm ON bm.bounty_id = b.id
     WHERE b.id = $1
     `,
         [id]
@@ -360,6 +391,10 @@ export async function getBountyStats(
         kindParams
     );
 
+    const savedResult = await pool.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count FROM bookmarks`
+    );
+
     const kindCounts: Record<ItemKind, number> = {
         bounty: 0,
         contribution: 0,
@@ -390,5 +425,6 @@ export async function getBountyStats(
             count: Number(row.count),
         })),
         kindCounts,
+        savedCount: Number(savedResult.rows[0]?.count ?? "0"),
     };
 }

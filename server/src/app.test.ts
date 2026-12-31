@@ -79,6 +79,9 @@ describe("Bounty Finder API", () => {
 
     it("GET /api/meta returns config-driven stacks, sources, kindCounts, and open stats", async () => {
         const pool = makeFakePool(async (sql) => {
+            if (sql.includes("FROM bookmarks")) {
+                return { rows: [{ count: "3" }] };
+            }
             if (sql.includes("GROUP BY kind")) {
                 return {
                     rows: [
@@ -111,6 +114,7 @@ describe("Bounty Finder API", () => {
         expect(res.body.stacks).toContain("Rust");
         expect(res.body.stacks).toContain("Other");
         expect(res.body.kindCounts).toEqual({ bounty: 51, contribution: 18 });
+        expect(res.body.savedCount).toBe(3);
         expect(res.body.sources).toEqual([
             { name: "github-label", count: 30 },
             { name: "superteam-earn", count: 5 },
@@ -352,6 +356,89 @@ describe("Bounty Finder API", () => {
             .set("Origin", "https://evil.example");
         expect(blocked.status).toBe(403);
         expect(pool.query).toHaveBeenCalledTimes(1); // Only the /api/health query ran
+    });
+
+    it("GET /api/bounties?saved=true includes closed/merged bookmarked items", async () => {
+        const pool = makeFakePool(async (sql) => {
+            if (sql.includes("COUNT(*)")) return { rows: [{ count: "1" }] };
+            return {
+                rows: [
+                    {
+                        ...SAMPLE_ROW,
+                        bm_track_status: "waiting",
+                        bm_note: "Asked maintainer",
+                        bm_created_at: new Date("2026-12-31T10:00:00Z"),
+                        bm_updated_at: new Date("2026-12-31T10:00:00Z"),
+                    },
+                ],
+            };
+        });
+
+        const res = await request(createApp(pool)).get(
+            "/api/bounties?saved=true&kind=all&status=all"
+        );
+
+        expect(res.status).toBe(200);
+        expect(res.body.items[0].bookmark).toEqual({
+            trackStatus: "waiting",
+            note: "Asked maintainer",
+            createdAt: "2026-12-31T10:00:00.000Z",
+            updatedAt: "2026-12-31T10:00:00.000Z",
+        });
+        const calls = vi.mocked(pool.query).mock.calls;
+        expect(String(calls[0]?.[0])).toContain("bm.bounty_id IS NOT NULL");
+        expect(String(calls[0]?.[0])).not.toContain("b.state = 'open'");
+    });
+
+    it("PUT and DELETE /api/bounties/:id/bookmark validate and persist bookmarks", async () => {
+        const pool = makeFakePool(async (sql, params) => {
+            if (sql.includes("FROM analyses")) return { rows: [] };
+            if (sql.includes("INSERT INTO bookmarks")) {
+                return {
+                    rows: [
+                        {
+                            track_status: params?.[1],
+                            note: params?.[2],
+                            created_at: new Date("2026-12-31T12:00:00Z"),
+                            updated_at: new Date("2026-12-31T12:00:00Z"),
+                        },
+                    ],
+                };
+            }
+            if (sql.includes("DELETE FROM bookmarks")) {
+                return { rows: [], rowCount: 1 } as unknown as { rows: unknown[] };
+            }
+            if (params?.[0] === "999") return { rows: [] };
+            return { rows: [SAMPLE_ROW] };
+        });
+        const app = createApp(pool);
+
+        const missing = await request(app)
+            .put("/api/bounties/999/bookmark")
+            .send({ trackStatus: "waiting" });
+        expect(missing.status).toBe(404);
+
+        const invalid = await request(app)
+            .put("/api/bounties/1/bookmark")
+            .send({ trackStatus: "bogus" });
+        expect(invalid.status).toBe(400);
+
+        const saved = await request(app)
+            .put("/api/bounties/1/bookmark")
+            .send({ trackStatus: "waiting", note: "Asked @owner" });
+        expect(saved.status).toBe(200);
+        expect(saved.body.bookmark.trackStatus).toBe("waiting");
+        expect(saved.body.bookmark.note).toBe("Asked @owner");
+
+        const crossOrigin = await request(app)
+            .put("/api/bounties/1/bookmark")
+            .set("Origin", "https://evil.example")
+            .send({ trackStatus: "saved" });
+        expect(crossOrigin.status).toBe(403);
+
+        const removed = await request(app).delete("/api/bounties/1/bookmark");
+        expect(removed.status).toBe(200);
+        expect(removed.body).toEqual({ removed: true });
     });
 
     it("returns clean 404 for unknown routes and 500 without leaking DB errors", async () => {

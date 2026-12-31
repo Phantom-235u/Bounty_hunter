@@ -95,3 +95,13 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 
 CREATE INDEX IF NOT EXISTS idx_ai_usage_created_at
   ON ai_usage (created_at);
+
+CREATE TABLE IF NOT EXISTS bookmarks (
+  bounty_id     BIGINT PRIMARY KEY
+                  REFERENCES bounties(id) ON DELETE CASCADE,
+  track_status  TEXT NOT NULL DEFAULT 'saved'
+                  CHECK (track_status IN ('saved', 'waiting', 'in_progress', 'pr_opened')),
+  note          TEXT NOT NULL DEFAULT '',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

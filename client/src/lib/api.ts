@@ -2,6 +2,28 @@ import { z } from "zod";
 
 export const itemKindSchema = z.enum(["bounty", "contribution"]);
 
+export const trackStatusSchema = z.enum([
+    "saved",
+    "waiting",
+    "in_progress",
+    "pr_opened",
+]);
+
+export const bookmarkSchema = z.object({
+    trackStatus: trackStatusSchema,
+    note: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+});
+
+export const bookmarkResponseSchema = z.object({
+    bookmark: bookmarkSchema,
+});
+
+export const deleteBookmarkResponseSchema = z.object({
+    removed: z.boolean(),
+});
+
 export const bountyStatusSchema = z.enum([
     "verified",
     "unconfirmed",
@@ -62,6 +84,7 @@ export const bountySummarySchema = z.object({
     commentCount: z.number(),
     repoStars: z.number().nullable(),
     complexity: complexitySchema.nullable(),
+    bookmark: bookmarkSchema.nullable().default(null),
     state: z.enum(["open", "closed"]),
     issueCreatedAt: z.string(),
     issueUpdatedAt: z.string(),
@@ -103,6 +126,7 @@ export const metaSchema = z.object({
             contribution: z.number(),
         })
         .default({ bounty: 0, contribution: 0 }),
+    savedCount: z.number().default(0),
     stats: z.object({
         totalOpen: z.number(),
         verified: z.number(),
@@ -112,6 +136,8 @@ export const metaSchema = z.object({
 });
 
 export type ItemKind = z.infer<typeof itemKindSchema>;
+export type TrackStatus = z.infer<typeof trackStatusSchema>;
+export type Bookmark = z.infer<typeof bookmarkSchema>;
 export type BountyStatus = z.infer<typeof bountyStatusSchema>;
 export type Complexity = z.infer<typeof complexitySchema>;
 export type Analysis = z.infer<typeof analysisSchema>;
@@ -132,6 +158,7 @@ export type BountySort =
 export interface BountyQueryParams {
     kind: ItemKind | "all";
     status: BountyStatus | "all";
+    saved?: boolean;
     stacks: string[];
     source?: string;
     complexity?: Complexity | "all";
@@ -188,6 +215,9 @@ export function fetchBounties(
     qs.set("page", String(params.page));
     qs.set("limit", String(params.limit));
 
+    if (params.saved) {
+        qs.set("saved", "true");
+    }
     if (params.stacks.length > 0) {
         qs.set("stack", params.stacks.join(","));
     }
@@ -228,5 +258,28 @@ export function analyzeBounty(id: string): Promise<AnalyzeResponse> {
         `/api/bounties/${encodeURIComponent(id)}/analyze`,
         analyzeResponseSchema,
         { method: "POST" }
+    );
+}
+
+export function saveBookmark(
+    id: string,
+    payload: { trackStatus: TrackStatus; note: string }
+): Promise<{ bookmark: Bookmark }> {
+    return fetchJson(
+        `/api/bounties/${encodeURIComponent(id)}/bookmark`,
+        bookmarkResponseSchema,
+        {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+        }
+    );
+}
+
+export function removeBookmark(id: string): Promise<{ removed: boolean }> {
+    return fetchJson(
+        `/api/bounties/${encodeURIComponent(id)}/bookmark`,
+        deleteBookmarkResponseSchema,
+        { method: "DELETE" }
     );
 }

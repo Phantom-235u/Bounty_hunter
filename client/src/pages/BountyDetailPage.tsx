@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Markdown from "react-markdown";
 import { Link, useParams } from "react-router";
 import remarkGfm from "remark-gfm";
 import { AnalysisCard } from "../components/AnalysisCard";
+import { BookmarkButton } from "../components/BookmarkButton";
 import { StatusBadge } from "../components/StatusBadge";
-import { fetchBountyDetail } from "../lib/api";
+import {
+  fetchBountyDetail,
+  saveBookmark,
+  type Bookmark,
+  type TrackStatus,
+} from "../lib/api";
 import {
   formatAge,
   formatDateTime,
@@ -13,9 +19,86 @@ import {
   formatSourceLabel,
   hasBeginnerLabel,
   isSafeHttpUrl,
+  TRACK_STATUS_OPTIONS,
 } from "../lib/format";
 
 const SAFE_GITHUB_REPO_REGEX = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+
+function PersonalTracker({
+  bountyId,
+  bookmark,
+}: {
+  bountyId: string;
+  bookmark: Bookmark;
+}) {
+  const queryClient = useQueryClient();
+  const [trackStatus, setTrackStatus] = useState<TrackStatus>(
+    bookmark.trackStatus
+  );
+  const [note, setNote] = useState(bookmark.note);
+  const [savedFlag, setSavedFlag] = useState(false);
+
+  const mutation = useMutation({
+    mutationFn: () => saveBookmark(bountyId, { trackStatus, note }),
+    onSuccess: () => {
+      setSavedFlag(true);
+      queryClient.invalidateQueries({ queryKey: ["bounties"] });
+      queryClient.invalidateQueries({ queryKey: ["bounty", bountyId] });
+      queryClient.invalidateQueries({ queryKey: ["meta"] });
+      window.setTimeout(() => setSavedFlag(false), 1800);
+    },
+  });
+
+  return (
+    <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+      <div>
+        <label
+          htmlFor="track-status"
+          className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
+        >
+          Tracker status
+        </label>
+        <select
+          id="track-status"
+          value={trackStatus}
+          onChange={(e) => setTrackStatus(e.target.value as TrackStatus)}
+          className="rounded-md border border-neutral-300 bg-input px-2.5 py-1.5 text-xs text-neutral-900 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:focus:border-neutral-400"
+        >
+          {TRACK_STATUS_OPTIONS.map((opt) => (
+            <option key={opt.id} value={opt.id}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="min-w-[200px] flex-1">
+        <label
+          htmlFor="track-note"
+          className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
+        >
+          Personal note
+        </label>
+        <input
+          id="track-note"
+          type="text"
+          maxLength={500}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="e.g. Asked maintainer to assign me on Dec 31..."
+          className="w-full rounded-md border border-neutral-300 bg-input px-3 py-1.5 text-xs text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:placeholder:text-neutral-500 dark:focus:border-neutral-400"
+        />
+      </div>
+      <button
+        type="button"
+        disabled={mutation.isPending}
+        onClick={() => mutation.mutate()}
+        className="rounded-md bg-neutral-950 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-neutral-800 disabled:opacity-50 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-neutral-300"
+      >
+        {mutation.isPending ? "Saving..." : savedFlag ? "Saved" : "Update"}
+      </button>
+    </div>
+  );
+}
 
 export function BountyDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -164,20 +247,32 @@ export function BountyDetailPage() {
                 {formatPrize(bounty.amount, bounty.currency)}
               </p>
             )}
-            {isSafeHttpUrl(bounty.url) && (
-              <div>
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+              <BookmarkButton
+                bountyId={bounty.id}
+                bookmark={bounty.bookmark}
+              />
+              {isSafeHttpUrl(bounty.url) && (
                 <a
                   href={bounty.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-3 inline-flex items-center rounded-md bg-neutral-950 px-4 py-2 text-xs font-medium text-white transition hover:bg-neutral-800 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-neutral-300"
+                  className="inline-flex items-center rounded-md bg-neutral-950 px-4 py-2 text-xs font-medium text-white transition hover:bg-neutral-800 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-neutral-300"
                 >
                   Open ↗
                 </a>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
+
+        {bounty.bookmark && (
+          <PersonalTracker
+            key={bounty.bookmark.updatedAt}
+            bountyId={bounty.id}
+            bookmark={bounty.bookmark}
+          />
+        )}
 
         {bounty.source !== "superteam-earn" &&
           SAFE_GITHUB_REPO_REGEX.test(bounty.repo) && (() => {

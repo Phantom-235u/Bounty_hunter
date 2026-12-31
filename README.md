@@ -4,7 +4,7 @@
 ![Node.js](https://img.shields.io/badge/Node.js-24%20LTS-339933?logo=node.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0B1220)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pg%20(no%20ORM)-4169E1?logo=postgresql&logoColor=white)
-![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-lightgrey.svg)
 
 A **local-first, advisory-only** full-stack web app that aggregates coding bounties and low-competition open-source issues from public APIs (GitHub and Superteam Earn), filters out spam and inactive repos, tags each listing by tech stack without AI, and generates grounded, cached AI complexity & solution estimates on demand.
 
@@ -26,6 +26,9 @@ Bounty Finder solves those problems with deterministic verification, repo-health
 
 ## Features
 
+- **Star / Bookmark & Personal Tracker (`Saved` tab):**
+  - Star any bounty or open-source issue with `☆` / `★`, set a tracker status (`Saved`, `Waiting`, `In progress`, `PR opened`), and keep a personal note (e.g., *"Asked maintainer to assign me"*).
+  - Stored in a separate `bookmarks` table so syncs never overwrite your notes, and closed/merged items stay visible inside **`Saved`**.
 - **Open-source contribution mode (`Bounties | Open Source`):**
   - Tracks regular unpaid contribution issues (`GITHUB_OSS_LABELS`, default `good first issue,help wanted`; toggle with `ENABLE_OSS`) separately via a `kind` column (`'bounty' | 'contribution'`).
   - Evaluates repo health without requiring a payout bot comment, highlights **Beginner-friendly** labels, and puts the **Difficulty (AI rating)** filter (`Easy` / `Medium` / `Hard`) front and center.
@@ -232,6 +235,8 @@ To add another supported site (e.g., Opire, Polar, Bugcrowd):
 | `GET /api/meta` | Dynamic stack options, active sources, `kindCounts`, and open status stats. Supports `kind` (`bounty`, `contribution`, `all`) |
 | `GET /api/bounties` | Open, unmerged items. Supports `kind`, `status`, `source`, `stack`, `complexity`, `minPrize`, `maxPrize`, `search`, `sort`, `page`, `limit` (`1..50`) |
 | `GET /api/bounties/:id` | Full detail, verification reasons, `linkedPrs`, and cached `analysis` |
+| `PUT /api/bounties/:id/bookmark` | Saves or updates a bookmark (`trackStatus`, `note`) |
+| `DELETE /api/bounties/:id/bookmark` | Removes a bookmark |
 | `POST /api/bounties/:id/analyze` | Returns cached analysis if `issue_updated_at` matches; otherwise enforces AI config (`503`), rate limit (`429` + `Retry-After`), and daily caps (`429`) before calling the LLM |
 
 ---
@@ -239,7 +244,7 @@ To add another supported site (e.g., Opire, Polar, Bugcrowd):
 ## Tests & Quality Checks
 
 ```powershell
-# Server: strict typecheck + Vitest & Supertest suite (39 tests)
+# Server: strict typecheck + Vitest & Supertest suite (41 tests)
 cd server
 npm run typecheck
 npm test
@@ -272,4 +277,4 @@ Open or comment on an issue in the [Issues tab](https://github.com/Phantom-235u/
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [PolyForm Noncommercial License 1.0.0](LICENSE) — personal, educational, and non-commercial use only. Commercial use requires permission.
