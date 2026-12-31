@@ -262,6 +262,14 @@ npm run lint
 
 ---
 
+## Feedback & Feature Requests
+
+Using Bounty Finder and want a new feature, source adapter, bug fix, or improvement?
+
+Open or comment on an issue in the [Issues tab](https://github.com/Phantom-235u/Bounty_hunter/issues) — I check it when planning future updates.
+
+---
+
 ## License
 
 Released under the [MIT License](LICENSE).
